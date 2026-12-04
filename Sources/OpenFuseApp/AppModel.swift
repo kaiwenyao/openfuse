@@ -3387,6 +3387,18 @@ final class PlayerModel: ObservableObject {
     /// Reasons the floating panel must stay visible (hover, popover, drag).
     /// Empty means normal idle fade-out may run.
     private var chromeHolds: Set<String> = []
+    /// Seconds the panel stays up when a video opens, switches or reconnects.
+    /// Infuse shows its controls briefly at the start and then hides them.
+    nonisolated private static let chromeInitialDelay: TimeInterval = 1.0
+    /// Seconds the panel stays up after the last mouse / keyboard activity.
+    nonisolated private static let chromeIdleDelay: TimeInterval = 1.5
+    /// Playback ended (or an acceptance run froze the picture): the panel stays
+    /// up until playback starts again, whatever the idle timer says.
+    private var controlsPinned = false
+    /// True while this model hid the cursor with
+    /// `NSCursor.setHiddenUntilMouseMoves(true)`.
+    private var cursorHidden = false
+    private var resignActiveObserver: NSObjectProtocol?
     private var keyboardHoldTask: Task<Void, Never>?
     /// Last laid-out floating panel origin/size, recorded for acceptance.
     private(set) var lastPanelOrigin: CGPoint = .zero
@@ -3484,6 +3496,16 @@ final class PlayerModel: ObservableObject {
         if let record = store.record(forPath: item.fingerprint.resumeKey) {
             savedAudioID = record.preferredAudioTrackID
             savedSubtitleID = record.preferredSubtitleTrackID
+        }
+        // The cursor is hidden app-wide while the panel is hidden; hand it back
+        // as soon as the app stops being frontmost.
+        resignActiveObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            // `queue: .main` guarantees the main thread.
+            MainActor.assumeIsolated { self?.revealCursor() }
         }
         PlaybackTrace.mark("player.init.end")
     }
@@ -3600,7 +3622,8 @@ final class PlayerModel: ObservableObject {
         engine.setProperty("sub-margin-y-offset", "72")
         scheduleRecentThumbnailCapture()
         scheduleThumbnailBenchmark()
-        scheduleControlsHide()
+        controlsPinned = false
+        showControlsTemporarily(delay: PlayerModel.chromeInitialDelay)
         progressTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.debugTimeline("progress timer")
@@ -3895,19 +3918,19 @@ final class PlayerModel: ObservableObject {
         let selectable = subtitleTracks.filter { $0.engineID != nil }
         guard !selectable.isEmpty else { return }
         if let saved = savedSubtitleID, let match = selectable.first(where: { $0.id == saved }) {
-            selectSubtitle(match)
+            selectSubtitle(match, userInitiated: false)
             return
         }
         if let simplified = selectable.first(where: { $0.language == "zh-Hans" }) {
-            selectSubtitle(simplified)
+            selectSubtitle(simplified, userInitiated: false)
             return
         }
         if let anyChinese = selectable.first(where: { ($0.language ?? "").hasPrefix("zh") }) {
-            selectSubtitle(anyChinese)
+            selectSubtitle(anyChinese, userInitiated: false)
             return
         }
         if let embedded = selectable.first(where: { $0.source == .embedded }) {
-            selectSubtitle(embedded)
+            selectSubtitle(embedded, userInitiated: false)
         }
     }
 
@@ -4006,7 +4029,8 @@ final class PlayerModel: ObservableObject {
         selectionAttempts = 0
         engine.load(url: item.playbackURL, startAt: target)
         engine.play()
-        showControlsTemporarily()
+        controlsPinned = false
+        showControlsTemporarily(delay: PlayerModel.chromeInitialDelay)
     }
 
     // MARK: Volume
@@ -4104,6 +4128,7 @@ final class PlayerModel: ObservableObject {
         seekRetryCount = 0
         engine.seek(to: clamped)
         hasFinished = false
+        controlsPinned = false
         showControlsTemporarily()
     }
 
@@ -4117,7 +4142,7 @@ final class PlayerModel: ObservableObject {
         seek(to: target)
     }
 
-    func selectSubtitle(_ track: SubtitleTrack?) {
+    func selectSubtitle(_ track: SubtitleTrack?, userInitiated: Bool = true) {
         // A user choice during the initial selection window wins over the
         // delayed auto-selection; otherwise it would silently revert to the
         // sidecar a moment later.
@@ -4131,7 +4156,7 @@ final class PlayerModel: ObservableObject {
             engine.setSubtitleDelay(0)
             subtitleDelay = 0
             subtitleDelaySummary = "字幕已关闭"
-            showControlsTemporarily()
+            if userInitiated { showControlsTemporarily() }
             return
         }
         selectedSubtitleID = track.id
@@ -4140,7 +4165,9 @@ final class PlayerModel: ObservableObject {
             engine.setSubtitleTrack(id: engineID)
         }
         restoreSubtitleDelay(for: track)
-        showControlsTemporarily()
+        // The automatic start-up selection must not stretch the short opening
+        // flash of the panel into a full idle period.
+        if userInitiated { showControlsTemporarily() }
     }
 
     // MARK: - Subtitle timing
@@ -4273,7 +4300,7 @@ final class PlayerModel: ObservableObject {
         reportJellyfinStop(wait: false)
         reportPlexStop()
         onFinished?()
-        showControls = true
+        pinControls()
     }
 
     private func reportPlexStart() {
@@ -4458,6 +4485,11 @@ final class PlayerModel: ObservableObject {
         controlsTimer = nil
         cacheStalenessTimer?.invalidate()
         cacheStalenessTimer = nil
+        revealCursor()
+        if let resignActiveObserver {
+            NotificationCenter.default.removeObserver(resignActiveObserver)
+            self.resignActiveObserver = nil
+        }
         thumbnails.shutdown()
         volumeHUDWorkItem?.cancel()
         volumeHUDWorkItem = nil
@@ -4475,7 +4507,7 @@ final class PlayerModel: ObservableObject {
                 if self.position >= target {
                     self.pause()
                     timer.invalidate()
-                    self.showControls = true
+                    self.pinControls()
                 }
             }
         }
@@ -4498,7 +4530,7 @@ final class PlayerModel: ObservableObject {
                 return language == tag || language.hasPrefix(tag + "-") || language.hasPrefix(tag)
             }
             if let match {
-                self.selectSubtitle(match)
+                self.selectSubtitle(match, userInitiated: false)
             } else {
                 self.selectSubtitle(language: tag, attempts: attempts - 1)
             }
@@ -4509,10 +4541,21 @@ final class PlayerModel: ObservableObject {
         engine.screenshot(to: path)
     }
 
-    func showControlsTemporarily() {
+    func showControlsTemporarily(delay: TimeInterval = PlayerModel.chromeIdleDelay) {
         debugTimeline("controls shown")
+        revealCursor()
         showControls = true
-        scheduleControlsHide()
+        scheduleControlsHide(after: delay)
+    }
+
+    /// Playback ended (or an acceptance run froze the picture): keep the panel
+    /// up until playback starts again, whatever the idle timer says.
+    private func pinControls() {
+        controlsPinned = true
+        controlsTimer?.invalidate()
+        controlsTimer = nil
+        revealCursor()
+        if !showControls { showControls = true }
     }
 
     /// Keeps the panel visible while the user is interacting with it. Multiple
@@ -4520,6 +4563,7 @@ final class PlayerModel: ObservableObject {
     /// Keeps the panel visible while the user is navigating with the
     /// keyboard, and releases the hold shortly after the last key.
     func noteKeyboardActivity() {
+        revealCursor()
         if !showControls { showControls = true }
         setChromeHold("keyboard", true)
         keyboardHoldTask?.cancel()
@@ -4535,6 +4579,7 @@ final class PlayerModel: ObservableObject {
         guard changed else { return }
         if held {
             controlsTimer?.invalidate()
+            revealCursor()
             if !showControls { showControls = true }
         } else {
             scheduleControlsHide()
@@ -4551,33 +4596,77 @@ final class PlayerModel: ObservableObject {
     }
 
     func noteMouseActivity() {
+        // The cursor comes back on the very first move, before the throttle, so
+        // it never stays hidden while the user is moving it.
+        revealCursor()
         let now = Date().timeIntervalSince1970
         guard now - lastMouseNote > 0.4 else { return }
         lastMouseNote = now
+        debugTimeline("controls shown")
         if !showControls { showControls = true }
         scheduleControlsHide()
     }
 
-    private func scheduleControlsHide() {
+    /// The pointer left the player. Infuse fades its panel out right away here
+    /// instead of waiting for the idle timer. The cursor stays visible: it is
+    /// outside the picture now and may be heading for another app.
+    func noteMouseExited() {
+        revealCursor()
+        controlsTimer?.invalidate()
+        controlsTimer = nil
+        hideControlsIfIdle(hideCursor: false)
+    }
+
+    private func scheduleControlsHide(after delay: TimeInterval = PlayerModel.chromeIdleDelay) {
         controlsTimer?.invalidate()
         // Acceptance switch: keep the control bar on screen so UI hit-testing can
         // be exercised without a real mouse hover.
         guard ProcessInfo.processInfo.environment["OPENFUSE_FORCE_CONTROLS"] != "1" else { return }
-        guard !isPaused else { return }
-        controlsTimer = Timer.scheduledTimer(withTimeInterval: 3.2, repeats: false) { [weak self] _ in
+        // VoiceOver users drive the panel from the keyboard and need it to stay
+        // put; Infuse skips its auto-hide timer while VoiceOver is running.
+        guard !NSWorkspace.shared.isVoiceOverEnabled else { return }
+        controlsTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             Task { @MainActor in
-                // The timer may have fired just before the mouse entered the
-                // panel; re-check the hold set so a queued tick cannot hide
-                // controls the user is now interacting with.
-                guard let self,
-                      self.chromeHolds.isEmpty,
-                      !self.isPaused,
-                      !self.isScrubbing
-                else { return }
-                self.debugTimeline("controls hidden")
-                self.showControls = false
+                self?.hideControlsIfIdle()
             }
         }
+    }
+
+    /// Hides the panel unless something still needs it on screen. The timer may
+    /// have fired just before the mouse entered the panel, so the hold set is
+    /// re-checked here and a queued tick can never hide controls the user is
+    /// interacting with. Pausing no longer pins the panel: it fades out like
+    /// during playback and comes back on the next mouse move.
+    private func hideControlsIfIdle(hideCursor shouldHideCursor: Bool = true) {
+        guard showControls,
+              chromeHolds.isEmpty,
+              !isScrubbing,
+              !controlsPinned,
+              ProcessInfo.processInfo.environment["OPENFUSE_FORCE_CONTROLS"] != "1",
+              !NSWorkspace.shared.isVoiceOverEnabled
+        else { return }
+        debugTimeline("controls hidden")
+        showControls = false
+        if shouldHideCursor { hideCursor() }
+    }
+
+    /// Infuse hides the cursor together with the panel (`NSCursor
+    /// setHiddenUntilMouseMoves:`) so a resting pointer does not sit on the
+    /// picture. AppKit reveals it again on the next mouse move by itself.
+    private func hideCursor() {
+        // Not while the app is in the background: the pointer belongs to
+        // whatever window is in front of us then.
+        guard NSApp.isActive, !cursorHidden else { return }
+        cursorHidden = true
+        NSCursor.setHiddenUntilMouseMoves(true)
+    }
+
+    /// Undoes `hideCursor()`. AppKit un-hides the cursor on the first mouse move
+    /// on its own, so this only matters for keyboard / popover reveals.
+    func revealCursor() {
+        guard cursorHidden else { return }
+        cursorHidden = false
+        NSCursor.setHiddenUntilMouseMoves(false)
     }
 
     func toggleFullScreen() {

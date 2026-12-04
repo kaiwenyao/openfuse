@@ -2,10 +2,16 @@ import CoreGraphics
 import Foundation
 
 // Acceptance helper: posts a real right-click at a screen point (top-left origin).
-// usage: click_event right X Y | click_event move X Y
+// usage: click_event right X Y | click_event move X Y | click_event location
 let args = CommandLine.arguments
+if args.count >= 2, args[1] == "location" {
+    // Current pointer position in screen coordinates (top-left origin).
+    let point = CGEvent(source: nil)?.location ?? .zero
+    print("\(Int(point.x.rounded())) \(Int(point.y.rounded()))")
+    exit(0)
+}
 guard args.count >= 4, let x = Double(args[2]), let y = Double(args[3]) else {
-    FileHandle.standardError.write(Data("usage: click_event right|move X Y\n".utf8))
+    FileHandle.standardError.write(Data("usage: click_event right|move X Y | click_event location\n".utf8))
     exit(2)
 }
 if args[1] == "left" {
