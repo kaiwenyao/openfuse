@@ -13,7 +13,11 @@ curl -fL --proto '=https' --proto-redir '=https' \
 
 iPhone / iPad 用数据线安装与 7 天续签：`Scripts/install-openfuse-ios.sh --device "设备名"`，前置步骤见 [INSTALL-MAC-IOS.md](Docs/INSTALL-MAC-IOS.md)。
 
-## 当前版本 0.9.11（2026-12-04）
+## 当前版本 0.9.12（2026-12-04）
+
+- **网格里折成两行的标题不再让卡片错位。** 文件页、Jellyfin 直连浏览、媒体库海报和 Plex 浏览的卡片标题最多两行，现在每张卡片都按两行占位：像「Fullmetal Alchemist Brotherhood (2009)」这样的长名称完整显示，同行的缩略图、标题首行和副标题各自在同一水平线上，不再出现长名卡片的缩略图上移、副标题下移。新增 `Scripts/run-grid-alignment.sh` 截图核对。[修复与验证记录](Docs/0.9.12-GRID-ALIGNMENT.md) · [PR #7](https://github.com/kaiwenyao/openfuse/pull/7)
+
+## 历史版本 0.9.11（2026-12-04）
 
 - **每一集都有自己的缩略图。** WebDAV 季详情页没有资料站剧照时，12 张卡片曾全部是同一张作品海报。现在按 Jellyfin 的顺序取图：同目录里与视频同名的图片或 `<文件名>-thumb.jpg` → 资料站剧照 → 从视频 10% 处截取的画面（时长未知时取第 10 秒）→ 作品海报 → 集号。截图由 App 自己完成并缓存在磁盘，第二次进入即时显示；目录里放一张 `S01E01-thumb.jpg` 就能用你自己的图。
 - **首页「继续观看」卡片统一为 16:9。** 竖版海报不再把卡片撑高，一行里的卡片顶边对齐；WebDAV 记录优先显示截取的剧集画面，缩略图逐张更新，一个慢来源不再拖住整行。213 个单元测试。[修复与验证记录](Docs/0.9.11-EPISODE-THUMBS.md) · [PR #6](https://github.com/kaiwenyao/openfuse/pull/6)
