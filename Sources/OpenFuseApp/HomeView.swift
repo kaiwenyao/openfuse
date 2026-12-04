@@ -39,6 +39,10 @@ struct OpenFuseApp: App {
                 }
                 .keyboardShortcut("o", modifiers: .command)
             }
+            CommandGroup(replacing: .appSettings) {
+                Button("设置…") { model.showSettings = true }
+                    .keyboardShortcut(",")
+            }
             CommandGroup(after: .windowSize) {
                 Divider()
                 Button("最大化窗口") {
@@ -91,6 +95,12 @@ struct OpenFuseApp: App {
                 Button("快进 10 秒") { model.player?.skip(10) }
                     .keyboardShortcut("]", modifiers: [.command, .shift])
                     .disabled(model.player == nil)
+                Button("上一集") { model.player?.playPreviousEpisode() }
+                    .keyboardShortcut(.leftArrow, modifiers: .shift)
+                    .disabled(model.player == nil || model.player?.canPlayPreviousEpisode != true)
+                Button("下一集") { model.player?.playNextEpisode() }
+                    .keyboardShortcut(.rightArrow, modifiers: .shift)
+                    .disabled(model.player == nil || model.player?.canPlayNextEpisode != true)
                 Divider()
                 Menu("字幕") {
                     Button {
@@ -194,6 +204,79 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         handleLaunchArguments()
+        scheduleSyntheticKeys()
+    }
+
+    /// Acceptance hook (`OPENFUSE_SYNTH_KEYS=5.2:124:shift,4.8:49`).
+    /// Delivers the same virtual key codes the script would send with
+    /// `osascript key code`, through `NSApp.sendEvent`, so the player monitor
+    /// and SwiftUI cancel shortcuts see them when System Events cannot post keys.
+    private func scheduleSyntheticKeys() {
+        guard let spec = ProcessInfo.processInfo.environment["OPENFUSE_SYNTH_KEYS"], !spec.isEmpty else { return }
+        for item in spec.split(separator: ",") {
+            let parts = item.split(separator: ":").map(String.init)
+            guard parts.count >= 2, let delay = Double(parts[0]), let code = UInt16(parts[1]) else { continue }
+            let names = Array(parts.dropFirst(2))
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                self.postSyntheticKey(code: code, names: names)
+            }
+        }
+    }
+
+    private func postSyntheticKey(code: UInt16, names: [String]) {
+        var flags: NSEvent.ModifierFlags = []
+        if names.contains("shift") { flags.insert(.shift) }
+        if names.contains("command") { flags.insert(.command) }
+        if names.contains("option") { flags.insert(.option) }
+        if names.contains("control") { flags.insert(.control) }
+        let window = NSApp.keyWindow ?? NSApp.windows.first { $0.isVisible }
+        guard let event = NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: flags,
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window?.windowNumber ?? 0,
+            context: nil,
+            characters: " ",
+            charactersIgnoringModifiers: " ",
+            isARepeat: false,
+            keyCode: code
+        ) else { return }
+        let host = window
+        let sheet = NSApp.windows.compactMap(\.attachedSheet).first
+        let target = sheet ?? host
+        traceLaunch("synthetic key \(code) \(names.joined(separator: "+")) sheet=\(sheet != nil) title=\(target?.title ?? "nil")")
+        target?.makeKeyAndOrderFront(nil)
+        if code == 53 {
+            if target?.performKeyEquivalent(with: event) == true {
+                traceLaunch("key equivalent handled")
+                return
+            }
+            if clickCancelButton(in: target?.contentView) {
+                traceLaunch("cancel button clicked")
+                return
+            }
+        }
+        NSApp.sendEvent(event)
+    }
+
+    /// SwiftUI's `.keyboardShortcut(.cancelAction)` is an Esc key equivalent on
+    /// the sheet's button. When the event does not land there, press that
+    /// button directly so Esc still closes the form.
+    private func clickCancelButton(in view: NSView?) -> Bool {
+        guard let view else { return false }
+        if let button = view as? NSButton {
+            let escape = button.keyEquivalent == "\u{1b}"
+            let label = button.title == "取消" || button.title == "关闭"
+            if escape || label {
+                button.performClick(nil)
+                return true
+            }
+        }
+        for subview in view.subviews where clickCancelButton(in: subview) {
+            return true
+        }
+        return false
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -209,7 +292,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         if let report = value(after: "--report-on-quit", in: CommandLine.arguments) {
-            AppModel.shared.writeTestReport(to: URL(fileURLWithPath: report))
+            let url = URL(fileURLWithPath: report)
+            // The quit timer writes this first, while sheets are still open.
+            if !FileManager.default.fileExists(atPath: url.path) {
+                AppModel.shared.writeTestReport(to: url)
+            }
         }
         // Writes the final per-stage render percentiles to the timing log, so
         // an acceptance run covers the Cmd+Tab windows and not only the report
@@ -230,9 +317,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         defaults.set(true, forKey: "openfuse.trakt.purged")
     }
 
+    private func traceLaunch(_ message: String) {
+        guard ProcessInfo.processInfo.environment["OPENFUSE_TRACE_LAUNCH"] == "1" else { return }
+        let url = AppModel.shared.acceptanceDirectory().appendingPathComponent("launch.txt")
+        let line = Data((message + "\n").utf8)
+        if FileManager.default.fileExists(atPath: url.path),
+           let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(line)
+            try? handle.close()
+        } else {
+            try? line.write(to: url)
+        }
+    }
+
     private func handleLaunchArguments() {
         let arguments = CommandLine.arguments
         let model = AppModel.shared
+        traceLaunch("launch \(arguments.joined(separator: " "))")
         if let rawTheme = value(after: "--appearance", in: arguments),
            let theme = AppTheme(rawValue: rawTheme) {
             AppTheme.persist(theme)
@@ -586,6 +688,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let localPath = value(after: "--open", in: arguments)
         let webdavURL = value(after: "--webdav-url", in: arguments)
         guard localPath != nil || webdavURL != nil else {
+            traceLaunch("no media launch; scheduling quit")
             scheduleQuitOnly(arguments: arguments)
             return
         }
@@ -801,18 +904,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let quitAfter = value(after: "--quit-after", in: arguments).flatMap(Double.init) {
             DispatchQueue.main.asyncAfter(deadline: .now() + quitAfter) {
-                model.player?.finishSession()
-                NSApp.terminate(nil)
+                self.finishAcceptanceQuit()
             }
         }
     }
 
     private func scheduleQuitOnly(arguments: [String]) {
         if let quitAfter = value(after: "--quit-after", in: arguments).flatMap(Double.init) {
+            traceLaunch("quit scheduled in \(quitAfter)s")
             DispatchQueue.main.asyncAfter(deadline: .now() + quitAfter) {
-                AppModel.shared.player?.finishSession()
-                NSApp.terminate(nil)
+                self.traceLaunch("quitting")
+                self.finishAcceptanceQuit()
             }
+        }
+    }
+
+    /// An open sheet keeps `terminate` from finishing. Snapshot the report
+    /// first, then drop the sheets and quit on the next turn.
+    private func finishAcceptanceQuit() {
+        if let report = value(after: "--report-on-quit", in: CommandLine.arguments) {
+            let url = URL(fileURLWithPath: report)
+            if !FileManager.default.fileExists(atPath: url.path) {
+                AppModel.shared.writeTestReport(to: url)
+            }
+        }
+        let model = AppModel.shared
+        model.player?.finishSession()
+        model.showAddSource = false
+        model.showAddJellyfin = false
+        model.showSettings = false
+        model.passwordUpdateSource = nil
+        model.showSeekPrompt = false
+        for window in NSApp.windows {
+            if let sheet = window.attachedSheet {
+                window.endSheet(sheet)
+            }
+        }
+        DispatchQueue.main.async {
+            NSApp.terminate(nil)
         }
     }
 
@@ -879,6 +1008,7 @@ struct SeekPromptSheet: View {
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
                 Button("跳转") { model.performSeekPrompt() }
                     .keyboardShortcut(.defaultAction)
             }
@@ -886,6 +1016,31 @@ struct SeekPromptSheet: View {
         .padding(22)
         .frame(width: 360)
         .background(Theme.background)
+    }
+}
+
+private enum SourceRemoval: Identifiable {
+    case webdav(WebDAVSource)
+    case jellyfin(JellyfinSource)
+    case plex(PlexSource)
+    case smb(SMBSource)
+
+    var id: String {
+        switch self {
+        case .webdav(let source): return "webdav-\(source.id)"
+        case .jellyfin(let source): return "jellyfin-\(source.id)"
+        case .plex(let source): return "plex-\(source.id)"
+        case .smb(let source): return "smb-\(source.id)"
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .webdav(let source): return source.name
+        case .jellyfin(let source): return source.name
+        case .plex(let source): return source.name
+        case .smb(let source): return source.name
+        }
     }
 }
 
@@ -898,6 +1053,7 @@ struct HomeView: View {
     @State private var recentThumbnails: [String: URL] = [:]
     @State private var showAddPlex = false
     @State private var showAddSMB = false
+    @State private var pendingRemoval: SourceRemoval?
 
     private let columns = [GridItem(.adaptive(minimum: 250, maximum: 340), spacing: 22)]
 
@@ -929,7 +1085,6 @@ struct HomeView: View {
                                 emptyState
                             }
                         }
-                        engineCard
                     }
                     .padding(.horizontal, 36)
                     .padding(.bottom, 32)
@@ -956,6 +1111,28 @@ struct HomeView: View {
         .sheet(isPresented: $showAddSMB) {
             AddSMBSheet()
                 .environmentObject(model)
+        }
+        .confirmationDialog(
+            "移除「\(pendingRemoval?.name ?? "")」？",
+            isPresented: Binding(
+                get: { pendingRemoval != nil },
+                set: { if !$0 { pendingRemoval = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("移除来源", role: .destructive) {
+                guard let pendingRemoval else { return }
+                switch pendingRemoval {
+                case .webdav(let source): model.removeSource(source)
+                case .jellyfin(let source): model.removeJellyfinSource(source)
+                case .plex(let source): model.removePlexSource(source)
+                case .smb(let source): model.removeSMBSource(source)
+                }
+                self.pendingRemoval = nil
+            }
+            Button("取消", role: .cancel) { pendingRemoval = nil }
+        } message: {
+            Text("只移除 OpenFuse 里的来源、媒体库索引和已保存的凭据，不会删除服务器或网盘上的文件。")
         }
     }
 
@@ -1027,157 +1204,6 @@ struct HomeView: View {
         .fixedSize()
     }
 
-    private var header: some View {
-        HStack(spacing: 16) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(LinearGradient(colors: [Theme.accent, Color(red: 0.45, green: 0.42, blue: 0.95)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                Image(systemName: "play.fill")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(Theme.background)
-            }
-            .frame(width: 38, height: 38)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("OpenFuse")
-                    .font(.system(size: 21, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Theme.text)
-                Text("本地播放 · Mac 首版")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Theme.secondary)
-            }
-
-            Spacer()
-
-            Menu {
-                Button("添加并扫描文件夹…") { chooseFolderToScan() }
-                if !model.localRoots.isEmpty {
-                    Button("扫描全部本地根目录（\(model.localRoots.count)）") {
-                        model.scanAllLocalRoots()
-                    }
-                    Menu("移除本地根目录") {
-                        ForEach(model.localRoots) { root in
-                            Button(root.name) { model.removeLocalRoot(root) }
-                        }
-                    }
-                }
-                if !model.jellyfinSources.isEmpty {
-                    Divider()
-                    ForEach(model.jellyfinSources) { source in
-                        Button("扫描 Jellyfin：\(source.name)") {
-                            model.startJellyfinScan(source)
-                        }
-                    }
-                }
-                if !model.plexSources.isEmpty {
-                    ForEach(model.plexSources) { source in
-                        Button("扫描 Plex：\(source.name)") {
-                            Task { await model.scanPlexSource(source) }
-                        }
-                    }
-                }
-                if !model.smbSources.isEmpty {
-                    ForEach(model.smbSources) { source in
-                        Button("扫描 SMB：\(source.name)") {
-                            Task { await model.scanSMBSource(source) }
-                        }
-                    }
-                }
-                if !model.sources.isEmpty {
-                    Divider()
-                    ForEach(model.sources) { source in
-                        Button("扫描 WebDAV：\(source.name)") {
-                            model.startWebDAVScan(source)
-                        }
-                    }
-                }
-            } label: {
-                Label("扫描", systemImage: "arrow.triangle.2.circlepath")
-                    .font(.system(size: 13, weight: .semibold))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Theme.elevated, in: Capsule())
-                    .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-
-            Button {
-                model.showAddSource = true
-            } label: {
-                Label("添加来源", systemImage: "network")
-                    .font(.system(size: 13, weight: .semibold))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Theme.elevated, in: Capsule())
-                    .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                model.showAddJellyfin = true
-            } label: {
-                Label("Jellyfin", systemImage: "play.tv")
-                    .font(.system(size: 13, weight: .semibold))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Theme.elevated, in: Capsule())
-                    .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            Button {
-                showAddPlex = true
-            } label: {
-                Label("Plex", systemImage: "play.rectangle.on.rectangle")
-                    .font(.system(size: 13, weight: .semibold))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Theme.elevated, in: Capsule())
-                    .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            Button {
-                showAddSMB = true
-            } label: {
-                Label("SMB", systemImage: "externaldrive.connected.to.line.below")
-                    .font(.system(size: 13, weight: .semibold))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Theme.elevated, in: Capsule())
-                    .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                model.presentOpenPanel()
-            } label: {
-                Label("打开文件…", systemImage: "folder")
-                    .font(.system(size: 13, weight: .semibold))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Theme.elevated, in: Capsule())
-                    .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .keyboardShortcut("o", modifiers: .command)
-
-            Button {
-                model.showSettings = true
-            } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 15, weight: .medium))
-                    .frame(width: 34, height: 34)
-                    .background(Theme.elevated, in: Circle())
-                    .overlay(Circle().stroke(Theme.stroke, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .help("设置")
-        }
-        .padding(.horizontal, 36)
-        .padding(.top, 28)
-        .padding(.bottom, 26)
-    }
 
     private var visibleRecent: [PlaybackRecord] {
         ContinueWatching.visible(model.recent, limit: ContinueWatching.defaultLimit)
@@ -1249,51 +1275,64 @@ struct HomeView: View {
     }
 
     private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             Text("从这里开始")
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(Theme.text)
-            VStack(alignment: .leading, spacing: 14) {
-                step(number: 1, title: "打开一个 MKV", detail: "支持本地 HEVC Main 10、E-AC-3 5.1 以及 ASS/SRT 外挂字幕。")
-                step(number: 2, title: "播放与切轨", detail: "空格暂停，←/→ 快退快进 10 秒，字幕和音轨在控制栏切换。")
-                step(number: 3, title: "退出后继续", detail: "关闭播放器会保存位置；再次打开同一文件时从上次位置继续。")
+            HStack(alignment: .top, spacing: 14) {
+                startCard(
+                    title: "打开本地文件…",
+                    detail: "⌘O",
+                    systemImage: "folder"
+                ) {
+                    model.presentOpenPanel()
+                }
+                startCard(
+                    title: "添加 WebDAV 来源",
+                    detail: "OpenList / Nextcloud / 群晖",
+                    systemImage: "externaldrive.connected.to.line.below"
+                ) {
+                    model.showAddSource = true
+                }
+                startCard(
+                    title: "添加 Jellyfin / Emby",
+                    detail: "登录后直接浏览服务器",
+                    systemImage: "play.tv"
+                ) {
+                    model.showAddJellyfin = true
+                }
             }
-            .padding(22)
-            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
-
-            Button {
-                model.presentOpenPanel()
-            } label: {
-                Label("选择视频文件", systemImage: "play.rectangle.on.rectangle")
-                    .font(.system(size: 14, weight: .semibold))
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 11)
-                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .foregroundStyle(Theme.background)
-            }
-            .buttonStyle(.plain)
+            Text("也可以把视频文件或文件夹直接拖进窗口")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.secondary)
         }
-        .frame(maxWidth: 760, alignment: .leading)
     }
 
-    private func step(number: Int, title: String, detail: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Text("\(number)")
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .foregroundStyle(Theme.background)
-                .frame(width: 24, height: 24)
-                .background(Theme.accent, in: Circle())
-            VStack(alignment: .leading, spacing: 3) {
+    private func startCard(title: String, detail: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 10) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(Theme.accent)
                 Text(title)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.text)
+                    .multilineTextAlignment(.leading)
                 Text(detail)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 11.5))
                     .foregroundStyle(Theme.secondary)
+                    .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
             }
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
+            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .cardHover(name: title)
     }
 
     private var mediaLibrary: some View {
@@ -1374,11 +1413,16 @@ struct HomeView: View {
                         Text("还没建立媒体库")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Theme.text)
-                        Text("扫描本地文件夹、Jellyfin 或 WebDAV 来源，按电影/剧/季/集浏览。")
+                        Text("扫描本地文件夹，或添加并扫描 Jellyfin / WebDAV 来源。")
                             .font(.system(size: 11.5))
                             .foregroundStyle(Theme.secondary)
                     }
                     Spacer()
+                    AddSourceMenu {
+                        Text("添加来源")
+                            .font(.system(size: 13, weight: .medium))
+                    }
+                    .fixedSize()
                     Button("扫描文件夹…") { chooseFolderToScan() }
                         .buttonStyle(.bordered)
                 }
@@ -1457,7 +1501,7 @@ struct HomeView: View {
                     Button("浏览") { model.browseJellyfin(source) }
                         .buttonStyle(.bordered)
                     Button {
-                        model.removeJellyfinSource(source)
+                        pendingRemoval = .jellyfin(source)
                     } label: {
                         Image(systemName: "trash")
                             .foregroundStyle(Theme.secondary)
@@ -1512,7 +1556,7 @@ struct HomeView: View {
                     }
                     .buttonStyle(.bordered)
                     Button {
-                        model.removePlexSource(source)
+                        pendingRemoval = .plex(source)
                     } label: {
                         Image(systemName: "trash")
                             .foregroundStyle(Theme.secondary)
@@ -1559,7 +1603,7 @@ struct HomeView: View {
                     Button("扫描") { Task { await model.scanSMBSource(source) } }
                         .buttonStyle(.bordered)
                     Button {
-                        model.removeSMBSource(source)
+                        pendingRemoval = .smb(source)
                     } label: {
                         Image(systemName: "trash").foregroundStyle(Theme.secondary)
                     }
@@ -1609,39 +1653,18 @@ struct HomeView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .cardHover(name: source.name)
                     .contextMenu {
                         Button("扫描") { model.startWebDAVScan(source) }
                         Button("浏览") { model.browse(source) }
                         Button("更新密码…") { model.requestPasswordUpdate(for: source) }
-                        Button("移除来源", role: .destructive) { model.removeSource(source) }
+                        Button("移除来源", role: .destructive) { pendingRemoval = .webdav(source) }
                     }
                 }
             }
         }
     }
 
-    private var engineCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("播放路径")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.text)
-            Text("libmpv \(mpvVersion) · OpenGL 渲染 · VideoToolbox 硬解 · CoreAudio 输出")
-                .font(.system(size: 12, design: .monospaced))
-                .foregroundStyle(Theme.secondary)
-            Text("M0 引擎对照与 M1 本地播放的验收记录见 Docs/ENGINE-DECISION.md 与 Docs/M1-ACCEPTANCE.md。")
-                .font(.system(size: 11.5))
-                .foregroundStyle(Theme.secondary.opacity(0.8))
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
-    }
-
-    private var mpvVersion: String {
-        let version = AppModel.shared.player?.engine.getPropertyString("mpv-version") ?? "v0.42.0"
-        return version.replacingOccurrences(of: "mpv ", with: "")
-    }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
         guard let provider = providers.first else { return false }
@@ -1753,6 +1776,7 @@ struct MediaCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
+        .cardHover(name: record.displayTitle ?? record.url.deletingPathExtension().lastPathComponent)
         .contextMenu {
             Button("打开", action: onOpen)
             Button("从播放记录中移除", role: .destructive, action: onRemove)
@@ -1778,6 +1802,7 @@ struct RecentHistorySheet: View {
                 }
                 Spacer()
                 Button("关闭") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
             }
             .padding(18)
             Divider()
@@ -1878,6 +1903,7 @@ struct AddPlexSheet: View {
             .formStyle(.grouped)
             HStack {
                 Button("取消") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(saving ? "添加中…" : "添加并扫描") {
                     saving = true
@@ -1930,6 +1956,7 @@ struct AddSMBSheet: View {
             .formStyle(.grouped)
             HStack {
                 Button("取消") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(saving ? "连接中…" : "连接并扫描") {
                     saving = true

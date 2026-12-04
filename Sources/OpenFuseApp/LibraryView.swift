@@ -104,6 +104,7 @@ struct LibraryCard: View {
             }
         }
         .buttonStyle(.plain)
+        .cardHover(name: work.title)
     }
 
     private var subtitle: String {
@@ -393,19 +394,31 @@ struct LibraryDetailView: View {
                         }
                     }
                     Spacer()
-                    Menu {
-                        ForEach(episode.versions) { version in
-                            Button(version.label) {
-                                model.playMergedVersion(version)
-                            }
+                    if episode.versions.count == 1, let version = episode.versions.first {
+                        Button {
+                            model.playMergedVersion(version)
+                        } label: {
+                            Image(systemName: "play.circle")
+                                .font(.system(size: 18))
+                                .foregroundStyle(Theme.accent)
                         }
-                    } label: {
-                        Image(systemName: "play.circle")
-                            .font(.system(size: 18))
-                            .foregroundStyle(Theme.accent)
+                        .buttonStyle(.plain)
+                        .help("播放")
+                    } else {
+                        Menu {
+                            ForEach(episode.versions) { version in
+                                Button(version.label) {
+                                    model.playMergedVersion(version)
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "play.circle")
+                                .font(.system(size: 18))
+                                .foregroundStyle(Theme.accent)
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
                     }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
                 }
                 .padding(10)
                 .background(Theme.panel, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -438,8 +451,6 @@ struct LibraryEditView: View {
     @State private var year: String
     @State private var overview: String
     @State private var poster: String
-    @State private var candidates: [TMDBMatch] = []
-    @State private var isSearching = false
 
     init(work: LibraryWork) {
         self.work = work
@@ -465,6 +476,7 @@ struct LibraryEditView: View {
                 }
                 Spacer()
                 Button("取消") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
             }
 
             Form {
@@ -476,61 +488,6 @@ struct LibraryEditView: View {
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
-
-            HStack {
-                Button {
-                    Task { await searchTMDB() }
-                } label: {
-                    Label("搜索 TMDB 候选", systemImage: "sparkle.magnifyingglass")
-                }
-                .disabled(isSearching || !model.tmdbAvailable)
-                if isSearching { ProgressView().controlSize(.small) }
-                if !model.tmdbAvailable {
-                    Text("设置 OPENFUSE_TMDB_API_KEY 后可用")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
-
-            if !candidates.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("候选（点击填入字段）")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(Theme.secondary)
-                    ForEach(candidates, id: \.id) { match in
-                        Button {
-                            title = match.title
-                            if let matchYear = match.year { year = String(matchYear) }
-                            if let overview = match.overview { self.overview = overview }
-                            if let url = model.tmdbImageURL(path: match.posterPath) {
-                                poster = url.absoluteString
-                            }
-                        } label: {
-                            HStack(alignment: .top, spacing: 8) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("\(match.title) \(match.year.map { "(\($0))" } ?? "")")
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(Theme.text)
-                                    if let overview = match.overview {
-                                        Text(overview)
-                                            .font(.system(size: 10.5))
-                                            .foregroundStyle(Theme.secondary)
-                                            .lineLimit(2)
-                                    }
-                                }
-                                Spacer()
-                                Text("#\(match.id)")
-                                    .font(.system(size: 10, design: .monospaced))
-                                    .foregroundStyle(Theme.secondary)
-                            }
-                            .padding(8)
-                            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
 
             HStack {
                 Button("清除本地覆盖", role: .destructive) {
@@ -554,17 +511,6 @@ struct LibraryEditView: View {
         .padding(22)
         .frame(width: 600)
         .background(Theme.background)
-    }
-
-    private func searchTMDB() async {
-        isSearching = true
-        let yearValue = Int(year)
-        candidates = await model.searchTMDBCandidates(
-            title: title,
-            year: yearValue,
-            kind: work.kind
-        )
-        isSearching = false
     }
 }
 
@@ -602,6 +548,7 @@ struct LibraryMergeView: View {
                 }
                 Spacer()
                 Button("取消") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
             }
             TextField("搜索作品", text: $search)
                 .textFieldStyle(.roundedBorder)

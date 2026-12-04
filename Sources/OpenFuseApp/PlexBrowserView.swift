@@ -155,6 +155,7 @@ private struct PlexSectionView: View {
                             }
                         }
                         .buttonStyle(.plain)
+                        .cardHover(name: item.title)
                     }
                 }
             }
@@ -296,6 +297,7 @@ private struct PlexMetadataView: View {
                                 }
                             }
                             .buttonStyle(.plain)
+                            .cardHover(name: child.title)
                         }
                     }
                 }

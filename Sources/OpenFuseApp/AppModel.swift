@@ -1930,7 +1930,7 @@ final class AppModel: ObservableObject {
     }
 
     var tmdbAvailable: Bool {
-        !(ProcessInfo.processInfo.environment["OPENFUSE_TMDB_API_KEY"] ?? "").isEmpty
+        MetadataAPIKeys.tmdb != nil
     }
 
     func tmdbImageURL(path: String?) -> URL? {
@@ -1943,7 +1943,7 @@ final class AppModel: ObservableObject {
     }
 
     private func tmdbClient() -> TMDBClient? {
-        guard let key = ProcessInfo.processInfo.environment["OPENFUSE_TMDB_API_KEY"], !key.isEmpty else {
+        guard let key = MetadataAPIKeys.tmdb else {
             return nil
         }
         let base = ProcessInfo.processInfo.environment["OPENFUSE_TMDB_BASE_URL"].flatMap(URL.init(string:))
@@ -2918,10 +2918,35 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Name of the sheet the acceptance script can close with Esc. Empty when
+    /// none of the model-owned forms is up.
+    var acceptanceSheetName: String {
+        if showAddSource { return "addSource" }
+        if showAddJellyfin { return "addJellyfin" }
+        if showSettings { return "settings" }
+        if passwordUpdateSource != nil { return "password" }
+        if showSeekPrompt { return "seek" }
+        return ""
+    }
+
     func writeTestReport(to url: URL) {
-        guard let player else { return }
+        let sheet = acceptanceSheetName
+        let canNext = player?.canPlayNextEpisode ?? false
+        let canPrev = player?.canPlayPreviousEpisode ?? false
+        guard let player else {
+            writeReport([
+                "app": "OpenFuse",
+                "sheet": sheet,
+                "canPlayNextEpisode": canNext,
+                "canPlayPreviousEpisode": canPrev,
+            ], to: url)
+            return
+        }
         var report: [String: Any] = [
             "app": "OpenFuse",
+            "sheet": sheet,
+            "canPlayNextEpisode": canNext,
+            "canPlayPreviousEpisode": canPrev,
             "engine": "libmpv",
             "mpv": player.engine.getPropertyString("mpv-version") ?? "unknown",
             "file": player.url.absoluteString,

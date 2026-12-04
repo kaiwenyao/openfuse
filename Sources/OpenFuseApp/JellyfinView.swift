@@ -74,7 +74,7 @@ struct JellyfinBrowserView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.text)
                 HStack(spacing: 6) {
-                    Text(source.kind == "emby" ? "Emby Direct" : "Jellyfin Direct")
+                    Text(source.kind == "emby" ? "Emby 直连" : "Jellyfin 直连")
                     Text("·")
                     Text(source.baseURL.absoluteString)
                 }
@@ -246,6 +246,7 @@ struct JellyfinBrowserView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .cardHover(name: entry.name)
         .disabled(!entry.isFolder && !entry.isPlayable)
         .accessibilityLabel("\(entry.name) \(entry.subtitle)")
     }
@@ -299,6 +300,7 @@ struct AddJellyfinSheet: View {
                 }
                 Spacer()
                 Button("取消") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
             }
 
             Form {
@@ -324,7 +326,7 @@ struct AddJellyfinSheet: View {
             }
 
             HStack {
-                Text("使用 `/Users/AuthenticateByName` 登录；不会把密码写入 sources.json。")
+                Text("密码只用于本次登录；登录令牌保存在本机 Keychain，勾选「仅本次会话」则不保存。")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -339,6 +341,22 @@ struct AddJellyfinSheet: View {
         .padding(22)
         .frame(width: 560)
         .background(Theme.background)
+        .onAppear { scheduleAutofill() }
+    }
+
+    /// Acceptance hook (`OPENFUSE_ADD_JELLYFIN_AUTOFILL=名称|地址|用户|密码`).
+    private func scheduleAutofill() {
+        guard let raw = ProcessInfo.processInfo.environment["OPENFUSE_ADD_JELLYFIN_AUTOFILL"],
+              !raw.isEmpty else { return }
+        let parts = raw.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count >= 4 else { return }
+        name = parts[0]
+        url = parts[1]
+        username = parts[2]
+        password = parts[3]
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            Task { await submit() }
+        }
     }
 
     private func submit() async {
@@ -353,8 +371,9 @@ struct AddJellyfinSheet: View {
             rememberInKeychain: !sessionOnly
         )
         isBusy = false
-        if source != nil {
+        if let source {
             dismiss()
+            model.browseJellyfin(source)
         } else {
             errorMessage = model.statusMessage ?? "登录失败"
         }

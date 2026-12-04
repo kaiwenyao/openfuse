@@ -82,6 +82,55 @@ enum Theme {
     }
 }
 
+/// Hover treatment shared by every poster and file card. List rows only
+/// change their background; cards grow slightly and pick up a shadow.
+/// `OPENFUSE_HOVER_CARD` forces one card into the hovered state for screenshots.
+struct CardHoverStyle: ViewModifier {
+    var name: String
+    var row: Bool
+    @State private var hovering = false
+
+    private var forced: Bool {
+        guard let wanted = ProcessInfo.processInfo.environment["OPENFUSE_HOVER_CARD"],
+              !wanted.isEmpty else { return false }
+        return wanted == name
+    }
+
+    private var active: Bool { hovering || forced }
+
+    private var reduceMotion: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    func body(content: Content) -> some View {
+        let tint = row || reduceMotion
+        content
+            .background {
+                if active && tint {
+                    RoundedRectangle(cornerRadius: row ? 8 : 12, style: .continuous)
+                        .fill(Theme.accent.opacity(0.08))
+                }
+            }
+            .scaleEffect(!row && active && !reduceMotion ? 1.02 : 1)
+            .shadow(
+                color: !row && active && !reduceMotion ? Color.black.opacity(0.18) : .clear,
+                radius: !row && active && !reduceMotion ? 12 : 0,
+                y: !row && active && !reduceMotion ? 6 : 0
+            )
+            .onHover { hovering = $0 }
+            .onAppear {
+                if forced { hovering = true }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hovering)
+    }
+}
+
+extension View {
+    func cardHover(name: String = "", row: Bool = false) -> some View {
+        modifier(CardHoverStyle(name: name, row: row))
+    }
+}
+
 private extension NSColor {
     convenience init(openFuseHex hex: UInt32) {
         self.init(
