@@ -1,6 +1,6 @@
-# OpenFuse 0.9.12 · macOS 交付包
+# OpenFuse 0.9.13 · macOS 交付包
 
-本版修复文件页网格里折成两行的标题让卡片错位的问题：像「Fullmetal Alchemist Brotherhood (2009)」这样的长名称曾把自己的缩略图顶上去、把「文件夹」副标题压下来，现在每张卡片都按两行标题占位，同行的缩略图、标题首行和副标题各自在同一条线上；Jellyfin 直连浏览、媒体库海报和 Plex 浏览的卡片同样处理。[修复与验证记录](../Docs/0.9.12-GRID-ALIGNMENT.md)
+本版把播放器的悬浮控制面板改成短暂出现：打开视频时只闪现约 1 秒就隐藏，移动光标立即出现，静止约 1.5 秒后再次隐藏，光标移出画面则立即隐藏；暂停时面板同样会隐藏，面板隐藏时光标一起隐藏。做法对齐 Infuse，悬停面板、字幕弹层、拖动时间轴和键盘操作期间仍然保持显示，VoiceOver 运行时不会自动隐藏。[修复与验证记录](../Docs/0.9.13-CHROME-AUTO-HIDE.md)
 
 ## 安装
 
@@ -18,8 +18,8 @@ bash install-openfuse-macos.sh --app OpenFuse-macos.zip
 
 | 路径 | 说明 |
 | --- | --- |
-| `OpenFuse-macos.zip` | Apple Silicon 自包含应用。版本为 `0.9.12`，构建提交为 `0332bdb`。 |
-| `OpenFuse-macos.zip.sha256` | `c7ea6bf1a330023a5da0ce7aea4bedf8586a2403169dffcc38933b735011de19` |
+| `OpenFuse-macos.zip` | Apple Silicon 自包含应用。版本为 `0.9.13`，构建提交为 `809e72c`。 |
+| `OpenFuse-macos.zip.sha256` | `9f36df5abd907e2ffd4f29a2ac73130a1bc458bc3bc6dad0f4d01f052dc9347c` |
 | `install-openfuse-macos.sh` | 安装和升级脚本 |
-| `TEST-RESULTS.md` | 0.9.12 安装包验收及历史测试结果 |
+| `TEST-RESULTS.md` | 0.9.13 安装包验收及历史测试结果 |
 | `screenshots/`、`recording/`、`evidence/` | 0.9.2 界面改版的历史截图、录屏与运行时报告 |

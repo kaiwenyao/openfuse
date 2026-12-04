@@ -1,5 +1,16 @@
 # OpenFuse macOS 交付验证
 
+## 0.9.13 播放悬浮窗快速隐藏
+
+- 构建提交 `809e72c`，Apple Silicon，验证环境为 macOS 27.2.1。
+- `swift test` 通过 213 项，0 失败，1 项实网用例按设计跳过（本轮是播放器交互改动，`PlayerModel` 在 App target 里，未新增单测）。ZIP 完整性、SHA-256、解包应用签名及安装脚本语法检查均通过，`otool -L` 检查可执行文件和 51 个内置动态库，没有指向 Homebrew 的依赖。
+- 新增 `Scripts/run-chrome-auto-hide.sh`：不带 `OPENFUSE_FORCE_CONTROLS`，用应用自己的时间线（`OPENFUSE_DEBUG_TIMELINE=1`）量间隔，用真实 CGEvent 移动鼠标并读回指针位置。交付构建上六段全部通过：打开后 1.00 秒隐藏；鼠标移入画面立即出现、静止 1.50 秒后隐藏；窗口内连续移动 6 次显示、途中不闪退；鼠标移出画面 0.15 秒内隐藏；右键暂停后 1.50 秒隐藏（报告 `paused=true`、`showControls=false`）；光标停在面板上 5 秒仍 `showControls=true`、`chromeHolds=["panel-hover"]`。开发构建上连续三次通过，数值相同（移出画面 0.08–0.09 秒）。截图 `screenshots/16-chrome-open-1s.png`、`17-chrome-hidden.png`、`18-chrome-pointer-back.png`。
+- 解包应用播放本地 HEVC MKV 样片：4.75 秒处报告位置 4.750 秒、`videoSync` 为 `audio`；时间线为初始闪现 1.00 秒后隐藏，鼠标移入后出现、1.50 秒后再次隐藏。
+- 回归：`run-player-interactions.sh`、`run-episode-switch-pause.sh` 通过。`run-player-ui.sh` 失败（菜单条 YAVG=16）与 `run-thumbnail-preview.sh` 的本地 / 全屏悬停三处失败，在 `main`（`e60128e`）上逐字相同：两个脚本仍按 0.9.2 之前的底栏位置取样，与本次改动无关。
+- 离线安装 `--app OpenFuse-macos.zip --prefix /tmp/openfuse-install-0913 --no-launch --sign adhoc`：成功，版本 `0.9.13`，`codesign --verify --deep --strict` 通过，临时目录已删除。
+- 未验证：光标隐藏的视觉效果和 VoiceOver 运行时的实际表现需要手动确认（验收环境没有屏幕录制权限，`screencapture` 取不到带光标的画面）；真实来源（OpenList / Jellyfin）没有重跑。
+- SHA-256 为 `9f36df5abd907e2ffd4f29a2ac73130a1bc458bc3bc6dad0f4d01f052dc9347c`。
+
 ## 0.9.12 网格卡片对齐
 
 - 构建提交 `0332bdb`，Apple Silicon，验证环境为 macOS 27.2.1。
