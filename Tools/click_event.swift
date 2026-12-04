@@ -1,9 +1,30 @@
 import CoreGraphics
 import Foundation
 
-// Acceptance helper: posts a real right-click at a screen point (top-left origin).
-// usage: click_event right X Y | click_event move X Y | click_event location
+// Acceptance helper: posts a real pointer or key event.
+// usage: click_event right|left|move X Y | click_event location | click_event key CODE [shift|command|option|control]
 let args = CommandLine.arguments
+if args.count >= 3, args[1] == "key", let code = UInt16(args[2]) {
+    let source = CGEventSource(stateID: .hidSystemState)
+    let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(code), keyDown: true)
+    let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(code), keyDown: false)
+    var flags = CGEventFlags()
+    for name in args.dropFirst(3) {
+        switch name {
+        case "shift": flags.insert(.maskShift)
+        case "command": flags.insert(.maskCommand)
+        case "option": flags.insert(.maskAlternate)
+        case "control": flags.insert(.maskControl)
+        default: break
+        }
+    }
+    down?.flags = flags
+    up?.flags = flags
+    down?.post(tap: .cghidEventTap)
+    usleep(40_000)
+    up?.post(tap: .cghidEventTap)
+    exit(0)
+}
 if args.count >= 2, args[1] == "location" {
     // Current pointer position in screen coordinates (top-left origin).
     let point = CGEvent(source: nil)?.location ?? .zero

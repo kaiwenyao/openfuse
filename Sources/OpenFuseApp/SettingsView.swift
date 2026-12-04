@@ -18,6 +18,10 @@ struct SettingsView: View {
         )
     }
 
+    private var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    }
+
     /// One line under the language picker: which language is in effect right
     /// now, and whether macOS or the user chose it.
     private var metadataLanguageStatus: String {
@@ -40,6 +44,7 @@ struct SettingsView: View {
                 }
                 Spacer()
                 Button("关闭") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
             }
 
             Form {
@@ -67,6 +72,18 @@ struct SettingsView: View {
                     Text("决定简介、标题和集名的语种。切换后已打开的目录会按新语言重新获取资料。")
                         .font(.system(size: 10.5))
                         .foregroundStyle(Theme.secondary)
+                }
+                Section("关于") {
+                    Text("OpenFuse \(appVersion)")
+                    Text("播放引擎 libmpv 随安装包附带，无需 Homebrew")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Theme.secondary)
+                    if let releases = URL(string: "https://github.com/kaiwenyao/openfuse/releases") {
+                        Link("GitHub Releases", destination: releases)
+                    }
+                    if let thirdParty = URL(string: "https://github.com/kaiwenyao/openfuse/blob/main/Docs/THIRD-PARTY.md") {
+                        Link("第三方组件", destination: thirdParty)
+                    }
                 }
                 if !model.jellyfinSources.isEmpty {
                     Section("Jellyfin 用户") {
@@ -118,6 +135,7 @@ private struct JellyfinUserSwitchSheet: View {
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
                 Button("切换并重新扫描") {
                     busy = true
                     Task {

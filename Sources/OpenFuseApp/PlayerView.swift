@@ -216,24 +216,38 @@ struct PlayerView: View {
             if !event.modifierFlags.contains(.command) {
                 player.noteKeyboardActivity()
             }
-            switch event.keyCode {
-            case 126, 125:
-                // Bare ↑/↓ adjust volume; modified arrows keep their system
-                // meaning (e.g. ⇧↑ selection, ⌥↑ scroll).
-                guard event.modifierFlags.intersection([.option, .control, .shift]).isEmpty else {
-                    return event
-                }
-                player.adjustVolume(by: event.keyCode == 126 ? 5 : -5)
-                return nil
-            case 49:
-                player.togglePlayPause()
-                return nil
-            case 123:
+            let modifiers = PlayerKeyModifiers(event.modifierFlags)
+            switch PlayerKeyAction.resolve(
+                keyCode: Int(event.keyCode),
+                modifiers: modifiers,
+                canNext: player.canPlayNextEpisode,
+                canPrevious: player.canPlayPreviousEpisode
+            ) {
+            case .skipBack:
                 player.skip(-10)
                 return nil
-            case 124:
+            case .skipForward:
                 player.skip(10)
                 return nil
+            case .previousEpisode:
+                player.playPreviousEpisode()
+                return nil
+            case .nextEpisode:
+                player.playNextEpisode()
+                return nil
+            case .togglePlayPause:
+                player.togglePlayPause()
+                return nil
+            case .volumeUp:
+                player.adjustVolume(by: 5)
+                return nil
+            case .volumeDown:
+                player.adjustVolume(by: -5)
+                return nil
+            case .none:
+                break
+            }
+            switch event.keyCode {
             case 53:
                 if player.showFolderList {
                     player.showFolderList = false
@@ -259,6 +273,17 @@ struct PlayerView: View {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
         }
+    }
+}
+
+extension PlayerKeyModifiers {
+    init(_ flags: NSEvent.ModifierFlags) {
+        var modifiers: PlayerKeyModifiers = []
+        if flags.contains(.shift) { modifiers.insert(.shift) }
+        if flags.contains(.option) { modifiers.insert(.option) }
+        if flags.contains(.control) { modifiers.insert(.control) }
+        if flags.contains(.command) { modifiers.insert(.command) }
+        self = modifiers
     }
 }
 
@@ -650,6 +675,17 @@ struct PlayerChrome: View {
 
     private func centerTransport(compact: Bool) -> some View {
         HStack(spacing: compact ? 10 : 14) {
+            Button { player.playPreviousEpisode() } label: {
+                Image(systemName: "backward.end")
+                    .font(.system(size: compact ? 13 : 15, weight: .medium))
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("上一集（⇧←）")
+            .accessibilityLabel("上一集")
+            .disabled(!player.canPlayPreviousEpisode)
+
             Button { player.skip(-10) } label: {
                 Image(systemName: "gobackward.10")
                     .font(.system(size: compact ? 15 : 17, weight: .medium))
@@ -681,6 +717,17 @@ struct PlayerChrome: View {
             .buttonStyle(.plain)
             .help("快进 10 秒")
             .accessibilityLabel("快进 10 秒")
+
+            Button { player.playNextEpisode() } label: {
+                Image(systemName: "forward.end")
+                    .font(.system(size: compact ? 13 : 15, weight: .medium))
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("下一集（⇧→）")
+            .accessibilityLabel("下一集")
+            .disabled(!player.canPlayNextEpisode)
         }
     }
 
@@ -721,18 +768,6 @@ struct PlayerChrome: View {
 
     private func moreMenu(compact: Bool, previewBelow: Bool) -> some View {
         Menu {
-            Button {
-                player.playPreviousEpisode()
-            } label: {
-                Label("上一集", systemImage: "backward.end")
-            }
-            .disabled(!player.canPlayPreviousEpisode)
-            Button {
-                player.playNextEpisode()
-            } label: {
-                Label("下一集", systemImage: "forward.end")
-            }
-            .disabled(!player.canPlayNextEpisode)
             Menu("音量") {
                 Button("增大 5%") { player.adjustVolume(by: 5) }
                 Button("减小 5%") { player.adjustVolume(by: -5) }
@@ -1048,6 +1083,7 @@ private struct PlaybackInfoSheet: View {
                     .font(.system(size: 17, weight: .semibold))
                 Spacer()
                 Button("关闭") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
             }
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
                 row("标题", player.title)

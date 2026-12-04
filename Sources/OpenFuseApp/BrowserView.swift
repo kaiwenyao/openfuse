@@ -2,7 +2,7 @@ import AppKit
 import OpenFuseCore
 import SwiftUI
 
-enum BrowserLayout { case grid, list }
+enum BrowserLayout: String { case grid, list }
 
 struct WebDAVBrowserView: View {
     @EnvironmentObject private var model: AppModel
@@ -31,7 +31,8 @@ struct WebDAVBrowserView: View {
     @State private var showMatchEditor = false
     @State private var matchTitle = ""
     @State private var matchYear = ""
-    @State private var layout: BrowserLayout = .grid
+    @AppStorage("openfuse.browser.layout") private var layout: BrowserLayout = .grid
+    @AppStorage("openfuse.browser.showOtherFiles") private var showOtherFiles = false
     @State private var selectedEpisodePath: String?
     @State private var showRawFiles = false
     @State private var seasonPreview: DirectoryMetadata?
@@ -76,6 +77,8 @@ struct WebDAVBrowserView: View {
         .task(id: currentPath) {
             await load(path: currentPath)
         }
+        .onChange(of: layout) { _, _ in writeDebugBrowser() }
+        .onChange(of: showOtherFiles) { _, _ in writeDebugBrowser() }
         .task {
             await playFirstVideoIfRequested()
         }
@@ -214,12 +217,15 @@ struct WebDAVBrowserView: View {
                 }
             }
             Spacer()
-        } else if entries.isEmpty {
-            Spacer()
-            Text("这个目录是空的")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.secondary)
-            Spacer()
+        } else if visibleEntries.isEmpty {
+            VStack(spacing: 0) {
+                if !entries.isEmpty { layoutBar }
+                Spacer()
+                Text(BrowserEntryVisibility.emptyMessage(visibleCount: 0, totalCount: entries.count))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.secondary)
+                Spacer()
+            }
         } else if isSeasonDetail && !showRawFiles {
             seasonDetailPage
         } else if let preview = seasonPreview, let seasonEntry = seasonPreviewEntry, !showRawFiles {
@@ -248,7 +254,7 @@ struct WebDAVBrowserView: View {
                     .padding(.vertical, 10)
                 } else if hasVideos {
                     HStack {
-                        Text("未匹配到影视资料，单击仍可播放")
+                        Text("未匹配到影视资料，点按即可播放")
                             .font(.system(size: 11))
                             .foregroundStyle(Theme.secondary)
                         Spacer()
@@ -261,29 +267,18 @@ struct WebDAVBrowserView: View {
                     .padding(.vertical, 8)
                 }
 
-                HStack {
-                    Spacer()
-                    Picker("布局", selection: $layout) {
-                        Image(systemName: "square.grid.2x2").tag(BrowserLayout.grid)
-                        Image(systemName: "list.bullet").tag(BrowserLayout.list)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 92)
-                    .labelsHidden()
-                }
-                .padding(.horizontal, 22)
-                .padding(.vertical, 4)
+                layoutBar
 
                 ScrollView {
                     if layout == .grid {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 230), spacing: 18, alignment: .top)], spacing: 20) {
-                            ForEach(entries) { entry in card(entry) }
+                            ForEach(visibleEntries) { entry in card(entry) }
                         }
                         .padding(.horizontal, 22)
                         .padding(.vertical, 12)
                     } else {
                         LazyVStack(spacing: 0) {
-                            ForEach(entries) { entry in
+                            ForEach(visibleEntries) { entry in
                                 row(entry)
                                 Divider().overlay(Theme.stroke.opacity(0.5))
                             }
@@ -294,6 +289,29 @@ struct WebDAVBrowserView: View {
                 }
             }
         }
+    }
+
+    private var visibleEntries: [RemoteEntry] {
+        BrowserEntryVisibility.visible(entries, showOtherFiles: showOtherFiles)
+    }
+
+    private var layoutBar: some View {
+        HStack {
+            Toggle("显示其他文件", isOn: $showOtherFiles)
+                .toggleStyle(.checkbox)
+                .font(.system(size: 11.5))
+                .foregroundStyle(Theme.secondary)
+            Spacer()
+            Picker("布局", selection: $layout) {
+                Image(systemName: "square.grid.2x2").tag(BrowserLayout.grid)
+                Image(systemName: "list.bullet").tag(BrowserLayout.list)
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 92)
+            .labelsHidden()
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 4)
     }
 
     private var isSeasonDetail: Bool {
@@ -659,6 +677,7 @@ struct WebDAVBrowserView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .cardHover(name: entry.name, row: true)
         .accessibilityLabel(entryAccessibilityLabel(entry))
         .accessibilityHint(entry.isDirectory ? "打开文件夹" : (entry.isPlayableVideo ? "播放视频" : ""))
         .disabled(isLoading || (!entry.isDirectory && !entry.isPlayableVideo))
@@ -696,6 +715,7 @@ struct WebDAVBrowserView: View {
             let listing = try await model.loadDirectory(source: source, path: path)
             guard loadToken == token else { return }
             entries = listing
+            writeDebugBrowser()
         } catch {
             guard loadToken == token else { return }
             errorMessage = error.localizedDescription
@@ -769,6 +789,22 @@ struct WebDAVBrowserView: View {
         writeDebugMetadata(metadata)
     }
 
+    /// Acceptance hook (`OPENFUSE_DEBUG_BROWSER=1`): layout, the sidecar toggle
+    /// and how many rows the grid is actually showing.
+    private func writeDebugBrowser() {
+        guard ProcessInfo.processInfo.environment["OPENFUSE_DEBUG_BROWSER"] == "1" else { return }
+        let payload: [String: Any] = [
+            "layout": layout.rawValue,
+            "showOtherFiles": showOtherFiles,
+            "total": entries.count,
+            "visible": visibleEntries.count,
+        ]
+        let dir = AppModel.shared.acceptanceDirectory()
+        if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: dir.appendingPathComponent("browser.json"), options: .atomic)
+        }
+    }
+
     /// Acceptance hook (`OPENFUSE_DEBUG_METADATA=1`): the resolved metadata of
     /// the directory on screen, for scripts to assert on.
     private func writeDebugMetadata(_ metadata: DirectoryMetadata?) {
@@ -831,6 +867,7 @@ struct WebDAVBrowserView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .cardHover(name: entry.name)
         .accessibilityLabel(entryAccessibilityLabel(entry))
         .accessibilityHint(entry.isDirectory ? "打开文件夹" : (entry.isPlayableVideo ? "播放视频" : ""))
     }
@@ -869,6 +906,7 @@ struct WebDAVBrowserView: View {
             HStack {
                 Spacer()
                 Button("取消") { showMatchEditor = false }
+                    .keyboardShortcut(.cancelAction)
                 Button("保存并重新匹配") {
                     let year = Int(matchYear.trimmingCharacters(in: .whitespaces))
                     model.setDirectoryMatch(source: source, path: currentPath, title: matchTitle, year: year)
@@ -1138,10 +1176,11 @@ struct AddSourceSheet: View {
                 }
                 Spacer()
                 Button("取消") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
             }
 
             Form {
-                TextField("名称", text: $name, prompt: Text("例如：OpenList"))
+                TextField("名称", text: $name, prompt: Text(isUpdate ? "例如：OpenList" : "留空则使用服务器主机名"))
                     .disabled(isUpdate)
                 TextField("服务器地址", text: $url, prompt: Text("https://example.com:5244/dav/"))
                     .textContentType(.URL)
@@ -1198,6 +1237,23 @@ struct AddSourceSheet: View {
         .padding(22)
         .frame(width: 560)
         .background(Theme.background)
+        .onAppear { scheduleAutofill() }
+    }
+
+    /// Acceptance hook (`OPENFUSE_ADD_SOURCE_AUTOFILL=名称|地址|用户|密码`).
+    private func scheduleAutofill() {
+        guard !isUpdate,
+              let raw = ProcessInfo.processInfo.environment["OPENFUSE_ADD_SOURCE_AUTOFILL"],
+              !raw.isEmpty else { return }
+        let parts = raw.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count >= 4 else { return }
+        name = parts[0]
+        url = parts[1]
+        username = parts[2]
+        password = parts[3]
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            Task { await submit() }
+        }
     }
 
     private func submit() async {
@@ -1215,6 +1271,9 @@ struct AddSourceSheet: View {
         switch SourceFormStep.step(for: outcome, statusMessage: model.statusMessage) {
         case .close:
             dismiss()
+            if !isUpdate, let source = outcome?.source {
+                model.browse(source)
+            }
         case .showError(let message):
             errorMessage = message
         case .showWarning(let warning):
@@ -1237,6 +1296,7 @@ private struct DirectoryDetailPanel: View {
                     .font(.system(size: 17, weight: .semibold))
                 Spacer()
                 Button("关闭") { onClose() }
+                    .keyboardShortcut(.cancelAction)
             }
             .padding(18)
 
