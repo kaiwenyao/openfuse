@@ -125,7 +125,7 @@ private struct PlexSectionView: View {
     @State private var loading = true
     @State private var errorText: String?
 
-    private let columns = [GridItem(.adaptive(minimum: 150, maximum: 210), spacing: 18)]
+    private let columns = [GridItem(.adaptive(minimum: 150, maximum: 210), spacing: 18, alignment: .top)]
 
     var body: some View {
         ScrollView {
@@ -144,7 +144,11 @@ private struct PlexSectionView: View {
                                 Text(item.title)
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(Theme.text)
-                                    .lineLimit(2)
+                                    // Two lines always reserved; the optional
+                                    // year line below stays on the same baseline
+                                    // for every card in the row.
+                                    .lineLimit(2, reservesSpace: true)
+                                    .multilineTextAlignment(.leading)
                                 if let year = item.year {
                                     Text(String(year)).font(.system(size: 10.5)).foregroundStyle(Theme.secondary)
                                 }
@@ -181,7 +185,7 @@ private struct PlexMetadataView: View {
     @State private var loading = true
     @State private var errorText: String?
 
-    private let columns = [GridItem(.adaptive(minimum: 150, maximum: 210), spacing: 18)]
+    private let columns = [GridItem(.adaptive(minimum: 150, maximum: 210), spacing: 18, alignment: .top)]
 
     var body: some View {
         ScrollView {
@@ -287,7 +291,8 @@ private struct PlexMetadataView: View {
                                     Text(child.title)
                                         .font(.system(size: 12, weight: .semibold))
                                         .foregroundStyle(Theme.text)
-                                        .lineLimit(2)
+                                        .lineLimit(2, reservesSpace: true)
+                                        .multilineTextAlignment(.leading)
                                 }
                             }
                             .buttonStyle(.plain)
