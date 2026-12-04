@@ -88,7 +88,9 @@ public actor RemoteMetadataService {
     private let tmdb: TMDBClient?
     private let omdb: OMDbClient?
     private let publicResolver: any PublicMetadataProviding
-    public let language: MetadataLanguage
+    /// Read from the main actor without a hop, so the app can tell when the
+    /// Settings language no longer matches the service it cached.
+    public nonisolated let language: MetadataLanguage
     private let cacheDirectory: URL
     private static let ttl: TimeInterval = 24 * 60 * 60
 

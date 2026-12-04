@@ -1916,8 +1916,17 @@ final class AppModel: ObservableObject {
     }
 
     private func metadataService() -> RemoteMetadataService {
-        if let metadataServiceInstance { return metadataServiceInstance }
         let language = MetadataLanguage.current()
+        if let metadataServiceInstance, metadataServiceInstance.language == language {
+            return metadataServiceInstance
+        }
+        // The language setting changed since the service was built. Directory
+        // results held in memory were resolved in the old language, so they go;
+        // the disk cache is keyed by language and those files stay valid.
+        if metadataServiceInstance != nil {
+            directoryMetadataCache.removeAll()
+            directoryMetadataFailureDates.removeAll()
+        }
         let service = RemoteMetadataService(
             tmdb: tmdbClient(),
             omdb: omdbClient(),

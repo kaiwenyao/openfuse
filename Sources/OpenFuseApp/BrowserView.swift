@@ -36,6 +36,9 @@ struct WebDAVBrowserView: View {
     @State private var showRawFiles = false
     @State private var seasonPreview: DirectoryMetadata?
     @State private var seasonPreviewEntry: RemoteEntry?
+    /// Settings › 影视资料. A change re-resolves the directory on screen so an
+    /// open season page switches language without being re-entered.
+    @AppStorage(MetadataLanguage.settingsKey) private var metadataLanguage = MetadataLanguage.systemIdentifier
 
     private var pathStack: [String] { nav.stack }
     private var currentPath: String { nav.path }
@@ -57,6 +60,11 @@ struct WebDAVBrowserView: View {
         }
         .onChange(of: nav.stack) { _, newValue in
             model.setWebDAVPath(newValue, for: source)
+        }
+        .onChange(of: metadataLanguage) { _, _ in
+            // Same path as a navigation: new token, so an in-flight result in
+            // the old language cannot land on top of the new one.
+            Task { await load(path: currentPath) }
         }
         .onChange(of: model.passwordUpdateSource?.id) { _, newValue in
             // The credential form closed: the directory was kept, so reload it in
@@ -336,6 +344,7 @@ struct WebDAVBrowserView: View {
                             if let overview = metadata.work.overview {
                                 Text(overview).font(.system(size: 12)).foregroundStyle(Theme.secondary)
                                     .lineLimit(4)
+                                OverviewLanguageHint(overviewLanguage: metadata.work.overviewLanguage)
                             }
                             ratingChips(metadata.work.allRatings)
                             if let entry = selectedEpisodeEntry {
@@ -896,6 +905,38 @@ struct WebDAVBrowserView: View {
     }
 }
 
+/// One line under an overview that arrived in a language other than the one
+/// in effect, so an English synopsis under a Chinese UI is explained instead
+/// of looking like a bug. Hidden when the languages match or the source did not
+/// report one.
+struct OverviewLanguageHint: View {
+    let overviewLanguage: String?
+
+    private var text: String? {
+        let current = MetadataLanguage.current()
+        // zh.wikipedia reports its extract as "zh" while serving it in the
+        // requested Hans/Hant variant; the base code decides, so a Chinese
+        // synopsis under a Chinese choice never gets this line.
+        guard let overviewLanguage, !overviewLanguage.isEmpty,
+              !current.matchesRecordedLanguage(overviewLanguage) else { return nil }
+        let shown = MetadataLanguage.displayName(for: overviewLanguage)
+        // English under another choice is a fallback the user cannot change in
+        // Settings; only other languages point there.
+        if overviewLanguage == "en" {
+            return "暂无\(MetadataLanguage.displayName(for: current.identifier))简介，显示\(shown)资料"
+        }
+        return "简介为\(shown)资料，可在「设置 › 影视资料」切换语言"
+    }
+
+    var body: some View {
+        if let text {
+            Text(text)
+                .font(.system(size: 10.5))
+                .foregroundStyle(Theme.secondary)
+        }
+    }
+}
+
 private struct DirectoryMetadataHeader: View {
     let metadata: DirectoryMetadata
     let loading: Bool
@@ -940,6 +981,7 @@ private struct DirectoryMetadataHeader: View {
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.secondary)
                         .lineLimit(2)
+                    OverviewLanguageHint(overviewLanguage: metadata.work.overviewLanguage)
                 }
                 HStack(spacing: 10) {
                     if !multiMovie {

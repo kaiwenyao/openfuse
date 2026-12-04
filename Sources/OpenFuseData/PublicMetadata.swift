@@ -95,8 +95,8 @@ public actor PublicMetadataService: PublicMetadataProviding {
             || wikiOverview?.lowercased().contains("may refer to") == true
             || wikiOverview?.contains("可以指") == true
         var overview = disambiguation ? Self.stripHTML(show.summary) : (wikiOverview ?? Self.stripHTML(show.summary))
-        var titleLanguage = wiki?.language
-        var overviewLanguage = wiki?.extract != nil ? wiki?.language : "en"
+        var titleLanguage = wiki.map { language.recordedLanguage($0.language) }
+        var overviewLanguage = wiki?.extract != nil ? titleLanguage : "en"
         if language.isChinese || language.identifier == "ja" {
             if let bangumi = await bangumiSubject(candidates: [show.name] + titleCandidates) {
                 let localizedTitle = language.identifier == "ja"
@@ -180,8 +180,8 @@ public actor PublicMetadataService: PublicMetadataProviding {
             externalRatings: [],
             seasonNumbers: [],
             ratingLabels: [],
-            titleLanguage: summary.language,
-            overviewLanguage: summary.language
+            titleLanguage: language.recordedLanguage(summary.language),
+            overviewLanguage: language.recordedLanguage(summary.language)
         )
         movieCache[key] = work
         return work

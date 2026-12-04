@@ -4,6 +4,8 @@
 
 更新：2026-12-04。基线 Infuse 8.5.10。
 
+0.9.10 新增「设置 › 影视资料」资料语言（跟随系统 / 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Français / Deutsch / Español）：简介、标题和集名的语种不再取决于 macOS 首选语言，切换后已打开的目录即时重新获取；简介语言与所选不一致时页面提示。[修复与验证记录](0.9.10-METADATA-LANGUAGE.md)
+
 0.9.9 修复 WebDAV 季详情页图片长期空白：资料解析失败不再缓存 24 小时，季页面有失败提示与重试，目录海报 / NFO 相对海报 / 集号依次回退；全 App 图片改用统一加载器（缓存、超时、重试、降采样、WebDAV 鉴权）。[修复与验证记录](0.9.9-IMAGE-LOADING.md) · [PR #5](https://github.com/kaiwenyao/openfuse/pull/5)
 
 0.9.8 恢复 macOS 添加 Jellyfin / Emby 的入口：「添加来源」改为菜单，可选 WebDAV 或 Jellyfin / Emby。[PR #4](https://github.com/kaiwenyao/openfuse/pull/4)

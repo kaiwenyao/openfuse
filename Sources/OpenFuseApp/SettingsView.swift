@@ -5,6 +5,7 @@ struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @AppStorage(AppTheme.storageKey) private var appearance = AppTheme.light.rawValue
+    @AppStorage(MetadataLanguage.settingsKey) private var metadataLanguage = MetadataLanguage.systemIdentifier
     @State private var switchTarget: JellyfinSource?
 
     private var appearanceBinding: Binding<String> {
@@ -17,13 +18,23 @@ struct SettingsView: View {
         )
     }
 
+    /// One line under the language picker: which language is in effect right
+    /// now, and whether macOS or the user chose it.
+    private var metadataLanguageStatus: String {
+        if metadataLanguage == MetadataLanguage.systemIdentifier {
+            let system = MetadataLanguage.current().identifier
+            return "跟随系统：\(MetadataLanguage.displayName(for: system))（macOS 首选语言）"
+        }
+        return "当前：\(MetadataLanguage.displayName(for: metadataLanguage))"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("设置")
                         .font(.system(size: 20, weight: .semibold))
-                    Text("外观即时生效；媒体资料由公共服务或服务器提供，无需配置密钥。")
+                    Text("外观与资料语言即时生效；媒体资料由公共服务或服务器提供，无需配置密钥。")
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.secondary)
                 }
@@ -40,6 +51,20 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     Text("默认明亮主题；「跟随系统」随 macOS 外观切换。播放器始终使用深色背景。")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Theme.secondary)
+                }
+                Section("影视资料") {
+                    Picker("资料语言", selection: $metadataLanguage) {
+                        Text("跟随系统").tag(MetadataLanguage.systemIdentifier)
+                        ForEach(MetadataLanguage.selectableIdentifiers, id: \.self) { id in
+                            Text(MetadataLanguage.displayName(for: id)).tag(id)
+                        }
+                    }
+                    Text(metadataLanguageStatus)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Theme.secondary)
+                    Text("决定简介、标题和集名的语种。切换后已打开的目录会按新语言重新获取资料。")
                         .font(.system(size: 10.5))
                         .foregroundStyle(Theme.secondary)
                 }

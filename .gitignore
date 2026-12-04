@@ -18,3 +18,4 @@ __pycache__/
 
 *.xcodeproj/
 !Fixtures/mobile/*.mp4
+.pi/

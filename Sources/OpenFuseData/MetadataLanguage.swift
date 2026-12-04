@@ -1,8 +1,10 @@
 import Foundation
 
-/// Effective metadata language for this app. macOS stores a per-app language
-/// override in the app's AppleLanguages defaults; otherwise use the system
-/// preferred-language order. Simplified/Traditional Chinese are kept distinct.
+/// Effective metadata language for this app. The in-app choice stored under
+/// `settingsKey` wins when it names one of `selectableIdentifiers`; otherwise
+/// macOS decides: a per-app language override in the app's AppleLanguages
+/// defaults, else the system preferred-language order. Simplified/Traditional
+/// Chinese are kept distinct.
 public struct MetadataLanguage: Hashable, Sendable {
     public let identifier: String
     public let wikipedia: [String]
@@ -10,7 +12,58 @@ public struct MetadataLanguage: Hashable, Sendable {
     public let isChinese: Bool
     public let isTraditionalChinese: Bool
 
+    /// `UserDefaults` key holding the in-app choice: `systemIdentifier` or one
+    /// of `selectableIdentifiers`.
+    public static let settingsKey = "openfuse.metadataLanguage"
+
+    /// The stored value that means "follow macOS". Also what an unset or
+    /// unrecognized value falls back to.
+    public static let systemIdentifier = "system"
+
+    /// Languages offered in Settings, in menu order.
+    public static let selectableIdentifiers: [String] = ["zh-Hans", "zh-Hant", "en", "ja", "ko", "fr", "de", "es"]
+
+    /// Menu label for a language identifier. An identifier outside the list
+    /// (a macOS language we do not offer) is returned unchanged.
+    public static func displayName(for identifier: String) -> String {
+        switch identifier {
+        case "zh-Hans": return "简体中文"
+        case "zh-Hant": return "繁體中文"
+        case "en": return "English"
+        case "ja": return "日本語"
+        case "ko": return "한국어"
+        case "fr": return "Français"
+        case "de": return "Deutsch"
+        case "es": return "Español"
+        case "zh": return "中文"
+        default: return identifier
+        }
+    }
+
+    /// The part before the first hyphen: `zh-Hans` → `zh`, `en` → `en`.
+    public static func baseCode(_ identifier: String) -> String {
+        String(identifier.split(separator: "-").first ?? "")
+    }
+
+    /// How to record text that a source reported in `languageCode` (a
+    /// Wikipedia or Bangumi language code). zh.wikipedia answers "zh" but
+    /// serves the requested Hans/Hant variant, so text in this language is
+    /// recorded with this identifier; anything else keeps its own code.
+    public func recordedLanguage(_ languageCode: String) -> String {
+        Self.baseCode(languageCode) == Self.baseCode(identifier) ? identifier : languageCode
+    }
+
+    /// Whether text recorded in `languageCode` is in this language. Caches
+    /// written before `recordedLanguage` existed hold the bare "zh" for a
+    /// zh-Hans/zh-Hant extract, so the base code decides.
+    public func matchesRecordedLanguage(_ languageCode: String) -> Bool {
+        Self.baseCode(languageCode) == Self.baseCode(identifier)
+    }
+
     public static func current(defaults: UserDefaults = .standard) -> MetadataLanguage {
+        if let setting = defaults.string(forKey: settingsKey), selectableIdentifiers.contains(setting) {
+            return resolve(setting)
+        }
         let override = defaults.array(forKey: "AppleLanguages") as? [String]
         let preferred = override?.first ?? Locale.preferredLanguages.first ?? "en"
         return resolve(preferred)
