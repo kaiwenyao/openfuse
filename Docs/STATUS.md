@@ -2,7 +2,9 @@
 
 当前只排期 [Mac 的 WebDAV 和 Jellyfin](MAC-FIRST.md)。下表是既有实现的历史记录。
 
-更新：2026-11-27。基线 Infuse 8.5.10。
+更新：2026-12-04。基线 Infuse 8.5.10。
+
+0.9.9 修复 WebDAV 季详情页图片长期空白：资料解析失败不再缓存 24 小时，季页面有失败提示与重试，目录海报 / NFO 相对海报 / 集号依次回退；全 App 图片改用统一加载器（缓存、超时、重试、降采样、WebDAV 鉴权）。[修复与验证记录](0.9.9-IMAGE-LOADING.md) · [PR #5](https://github.com/kaiwenyao/openfuse/pull/5)
 
 0.9.8 恢复 macOS 添加 Jellyfin / Emby 的入口：「添加来源」改为菜单，可选 WebDAV 或 Jellyfin / Emby。[PR #4](https://github.com/kaiwenyao/openfuse/pull/4)
 
