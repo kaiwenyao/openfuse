@@ -195,11 +195,14 @@ struct JellyfinDetailPage: View {
                 .foregroundStyle(textColor.opacity(0.78))
                 .lineLimit(2)
             if let overview = currentItem.overview, !overview.isEmpty {
-                Text(overview)
-                    .font(.system(size: 12))
-                    .foregroundStyle(textColor.opacity(0.86))
-                    .lineLimit(4)
-                    .fixedSize(horizontal: false, vertical: true)
+                ExpandableOverview(
+                    text: overview,
+                    collapsedLines: 4,
+                    fontSize: 12,
+                    color: textColor.opacity(0.86),
+                    resetID: currentItem.id,
+                    toggleColor: textColor
+                )
             }
             HStack(spacing: 12) {
                 Button {

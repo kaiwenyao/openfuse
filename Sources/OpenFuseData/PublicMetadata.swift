@@ -20,8 +20,25 @@ public actor PublicMetadataService: PublicMetadataProviding {
     private var wikiCache: [String: WikipediaSummary?] = [:]
     private var requestFailed = false
     private let language: MetadataLanguage
+    /// Acceptance seam: when set, every public request goes to this origin
+    /// with its path and query intact, so a local fixture server can stand in
+    /// for TVmaze, Wikipedia and Bangumi with the real response shapes.
+    private let baseURL: URL?
 
     public func lastFailure() async -> Bool { requestFailed }
+
+    /// Rewrites `https://api.tvmaze.com/x` to `<base>/x` when a fixture origin
+    /// is configured; the host travels in the path so one server can serve all.
+    private func rerouted(_ url: URL) -> URL {
+        guard let baseURL else { return url }
+        var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
+        components?.path = "/" + url.host! + url.path
+        // Keep the query exactly as encoded on the original URL: assigning
+        // `query` would re-encode the percent signs of a Chinese title into
+        // `%25`, and a decoded query with spaces would be mangled.
+        components?.percentEncodedQuery = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedQuery
+        return components?.url ?? url
+    }
 
     private func fetch(_ url: URL) async -> Data? {
         // Test seam for acceptance runs: pretend the public sources are unreachable.
@@ -29,8 +46,12 @@ public actor PublicMetadataService: PublicMetadataProviding {
             requestFailed = true
             return nil
         }
+        let target = rerouted(url)
+        if ProcessInfo.processInfo.environment["OPENFUSE_DEBUG_METADATA"] == "1" {
+            FileHandle.standardError.write("[metadata] GET \(target.absoluteString)\n".data(using: .utf8)!)
+        }
         do {
-            var request = URLRequest(url: url)
+            var request = URLRequest(url: target)
             request.setValue("OpenFuse/1.0 (https://github.com/kaiwenyao/openfuse)", forHTTPHeaderField: "User-Agent")
             let (data, response) = try await session.data(for: request)
             if let http = response as? HTTPURLResponse, http.statusCode >= 500 {
@@ -46,6 +67,7 @@ public actor PublicMetadataService: PublicMetadataProviding {
 
     public init(language: MetadataLanguage = .current()) {
         self.language = language
+        self.baseURL = ProcessInfo.processInfo.environment["OPENFUSE_PUBLIC_METADATA_BASE_URL"].flatMap(URL.init(string:))
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 12
         configuration.timeoutIntervalForResource = 20
@@ -97,33 +119,49 @@ public actor PublicMetadataService: PublicMetadataProviding {
         var overview = disambiguation ? Self.stripHTML(show.summary) : (wikiOverview ?? Self.stripHTML(show.summary))
         var titleLanguage = wiki.map { language.recordedLanguage($0.language) }
         var overviewLanguage = wiki?.extract != nil ? titleLanguage : "en"
-        if language.isChinese || language.identifier == "ja" {
-            if let bangumi = await bangumiSubject(candidates: [show.name] + titleCandidates) {
-                let localizedTitle = language.identifier == "ja"
-                    ? bangumi.name
-                    : language.convert(bangumi.nameCN ?? bangumi.name)
-                if !localizedTitle.isEmpty {
-                    title = localizedTitle
-                    titleLanguage = language.identifier
-                }
-                if language.isChinese, let summary = bangumi.summary, Self.isChineseText(summary) {
-                    overview = language.convert(summary)
-                    overviewLanguage = language.identifier
-                }
-                if let season, season == 1, !episodes.isEmpty {
-                    let bangumiEpisodes = await bangumiEpisodes(subjectID: bangumi.id)
-                    for index in episodes.indices {
-                        guard let match = bangumiEpisodes[episodes[index].number] else { continue }
-                        let localized = language.identifier == "ja"
-                            ? match.name
-                            : language.convert(match.nameCN ?? match.name)
-                        episodes[index].title = localized
-                        episodes[index].titleLanguage = language.identifier
-                        episodes[index].overviewLanguage = episodes[index].overview == nil ? nil : "en"
-                    }
-                }
+        // Per-episode text in the user's language, merged field by field onto
+        // the TVmaze listing (which always supplies the numbering and stills).
+        var localizedEpisodes: [WikipediaEpisode] = []
+        var localizedEpisodeLanguage: String?
+        if let season, !episodes.isEmpty {
+            if let page = await wikipediaEpisodeList(
+                titleCandidates: [show.name] + titleCandidates + [wiki?.title].compactMap { $0 },
+                preferredLanguages: language.wikipedia,
+                season: season,
+                matching: episodes
+            ) {
+                localizedEpisodes = page.episodes
+                localizedEpisodeLanguage = language.recordedLanguage(page.language)
             }
         }
+        var bangumi: BangumiSubject?
+        if language.isChinese || language.identifier == "ja" {
+            bangumi = await bangumiSubject(candidates: [show.name] + titleCandidates)
+        }
+        if let bangumi {
+            let localizedTitle = language.identifier == "ja"
+                ? bangumi.name
+                : language.convert(bangumi.nameCN ?? bangumi.name)
+            if !localizedTitle.isEmpty {
+                title = localizedTitle
+                titleLanguage = language.identifier
+            }
+            if language.isChinese, let summary = bangumi.summary, Self.isChineseText(summary) {
+                overview = language.convert(summary)
+                overviewLanguage = language.identifier
+            }
+        }
+        var bangumiEpisodeList: [Int: BangumiEpisode] = [:]
+        if bangumi != nil, let season, !episodes.isEmpty {
+            bangumiEpisodeList = await bangumiEpisodes(subjectID: bangumi!.id)
+        }
+        episodes = Self.mergeEpisodes(
+            base: episodes,
+            localized: localizedEpisodes,
+            localizedLanguage: localizedEpisodeLanguage,
+            bangumi: bangumiEpisodeList,
+            language: language
+        )
         let work = DirectoryWorkMetadata(
             kind: .series,
             title: title,
@@ -187,20 +225,211 @@ public actor PublicMetadataService: PublicMetadataProviding {
         return work
     }
 
-    // MARK: - Bangumi (public, zero key)
+    // MARK: - Per-episode merge
 
-    private struct BangumiSubject {
+    /// Combines, episode by episode, the TVmaze listing with text in the user's
+    /// language. Each field falls back on its own, so an episode with a
+    /// translated title but no translated synopsis keeps the English synopsis
+    /// and is marked as such.
+    ///
+    /// - Localized title: the wiki row's title when the row is aligned, else the
+    ///   Bangumi title when the Bangumi entry is in the user's language.
+    /// - Synopsis: the wiki row's summary, else a Bangumi `desc` that really is
+    ///   in the user's language, else the TVmaze English text, else nothing.
+    ///
+    /// Bangumi `desc` is only trusted after a script check: a Japanese staff
+    /// list or an English plot must never be presented as a Chinese synopsis.
+    static func mergeEpisodes(
+        base: [DirectoryEpisodeMetadata],
+        localized: [WikipediaEpisode],
+        localizedLanguage: String?,
+        bangumi: [Int: BangumiEpisode],
+        language: MetadataLanguage
+    ) -> [DirectoryEpisodeMetadata] {
+        // A page numbers each season separately, so rows are keyed by episode
+        // number; the first row for a number wins.
+        var rows: [Int: WikipediaEpisode] = [:]
+        for episode in localized where rows[episode.number] == nil { rows[episode.number] = episode }
+        let bangumiLanguage: String? = language.identifier == "ja" ? "ja" : (language.isChinese ? language.identifier : nil)
+        return base.map { episode in
+            var result = episode
+            let wiki = rows[episode.number]
+            let wikiTitle = wiki?.title.flatMap { $0.isEmpty ? nil : $0 }
+            let wikiSummary = wiki?.summary.flatMap { $0.isEmpty ? nil : $0 }
+            let bangumiRow = bangumi[episode.number]
+            // Bangumi title: only in the entry's own language (`name` is
+            // Japanese, `name_cn` Chinese). A Chinese page under a Japanese
+            // setting is not a Japanese title.
+            let bangumiTitle: String? = bangumiRow.flatMap { row -> String? in
+                switch language.identifier {
+                case "ja": return row.name.isEmpty ? nil : row.name
+                default:
+                    guard let nameCN = row.nameCN, Self.containsHanCharacters(nameCN) else { return nil }
+                    return language.convert(nameCN)
+                }
+            }
+            let bangumiSummary: String? = bangumiRow.flatMap { row -> String? in
+                guard let desc = row.desc else { return nil }
+                let text = Self.cleanBangumiDescription(desc)
+                guard language.isChinese ? Self.isChineseText(text) : Self.isJapaneseText(text) else { return nil }
+                return language.convert(text)
+            }
+            if bangumiLanguage != nil, let bangumiTitle {
+                result.title = bangumiTitle
+                result.titleLanguage = bangumiLanguage
+            }
+            if let wikiTitle, let localizedLanguage {
+                result.title = language.localizedTitle(wikiTitle)
+                result.titleLanguage = localizedLanguage
+            }
+            if let wikiSummary, let localizedLanguage {
+                result.overview = language.convert(wikiSummary)
+                result.overviewLanguage = localizedLanguage
+            } else if let bangumiSummary, let bangumiLanguage {
+                result.overview = bangumiSummary
+                result.overviewLanguage = bangumiLanguage
+            }
+            // else: keep the TVmaze English synopsis and its recorded language.
+            return result
+        }
+    }
+
+    static func cleanBangumiDescription(_ desc: String) -> String {
+        var lines = desc.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n")
+        if let first = lines.firstIndex(where: { line in
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            return !trimmed.isEmpty && (trimmed.range(of: #"^[^：:]{1,12}[：:]"#, options: .regularExpression) != nil)
+                && (trimmed.contains("シナリオ") || trimmed.contains("作画") || trimmed.contains("演出") || trimmed.contains("監督") || trimmed.contains("脚本") || trimmed.contains("絵コンテ"))
+        }) {
+            lines = Array(lines[..<first])
+        }
+        return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func isJapaneseText(_ text: String) -> Bool {
+        !text.isEmpty && text.unicodeScalars.contains { (0x3040...0x30FF).contains($0.value) }
+    }
+
+    // MARK: - Wikipedia episode lists
+
+    /// Finds a Wikipedia episode-list page for the matched show in the user's
+    /// preferred language and returns the rows of `season`, but only when the
+    /// page can be trusted to describe that show and season: its rows have to
+    /// line up with the TVmaze listing by number, and at least one `AltTitle`
+    /// (original title) has to match a TVmaze title. Without that confirmation
+    /// the result is nil and the English listing stands.
+    func wikipediaEpisodeList(
+        titleCandidates: [String],
+        preferredLanguages: [String],
+        season: Int,
+        matching episodes: [DirectoryEpisodeMetadata]
+    ) async -> (episodes: [WikipediaEpisode], language: String)? {
+        for wikiLanguage in preferredLanguages where wikiLanguage != "en" {
+            let queries = titleCandidates.flatMap { [$0, "\($0) 剧集列表", "\($0) 集数列表", "\($0) episodes", "List of \($0) episodes", "\($0) Épisodes"] }
+            var seen: Set<String> = []
+            for query in queries where !query.isEmpty && seen.insert(query.lowercased()).inserted {
+                guard let page = await searchEpisodeListPage(query: query, language: wikiLanguage) else { continue }
+                let rows = WikipediaEpisodeList.episodesBySeason(fromWikitext: page.wikitext)[season] ?? []
+                guard !rows.isEmpty else { continue }
+                guard Self.episodeListMatches(rows, against: episodes) else { continue }
+                return (rows, wikiLanguage)
+            }
+        }
+        return nil
+    }
+
+    /// A page is trusted when its season covers most of the TVmaze episode
+    /// numbers and, when the rows carry original titles, those titles are the
+    /// TVmaze titles. A page about another show with the same season shape
+    /// fails the title check; a page without `AltTitle` is accepted only when
+    /// every TVmaze number has a row (a complete 1:1 numbering).
+    static func episodeListMatches(_ rows: [WikipediaEpisode], against episodes: [DirectoryEpisodeMetadata]) -> Bool {
+        guard !rows.isEmpty, !episodes.isEmpty else { return false }
+        let numbers = Set(rows.map(\.number))
+        let covered = episodes.filter { numbers.contains($0.number) }.count
+        guard Double(covered) / Double(episodes.count) >= 0.8 else { return false }
+        let tvmazeTitles = Set(episodes.map { Self.normalizeTitle($0.title) })
+        let originals = rows.compactMap(\.originalTitle).map(Self.normalizeTitle)
+        let comparable = originals.filter { !$0.isEmpty }
+        if comparable.isEmpty {
+            return numbers.count >= episodes.count
+        }
+        let hits = comparable.filter { tvmazeTitles.contains($0) }.count
+        return Double(hits) / Double(comparable.count) >= 0.6
+    }
+
+    static func normalizeTitle(_ title: String) -> String {
+        title.lowercased()
+            .replacingOccurrences(of: #"[^\p{L}\p{N}]+"#, with: "", options: .regularExpression)
+    }
+
+    private struct EpisodeListPage {
+        var title: String
+        var wikitext: String
+    }
+
+    /// Searches for an episode-list page and returns its wikitext. A search hit
+    /// whose title does not look like an episode list is skipped, so the main
+    /// article (which only has the lead extract) is never parsed for rows.
+    private func searchEpisodeListPage(query: String, language: String) async -> EpisodeListPage? {
+        guard let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let searchURL = URL(string: "https://\(language).wikipedia.org/w/api.php?action=query&list=search&srsearch=\(encoded)&format=json&srlimit=5"),
+              let data = await fetch(searchURL),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let queryObject = object["query"] as? [String: Any],
+              let results = queryObject["search"] as? [[String: Any]] else {
+            return nil
+        }
+        for result in results {
+            guard let title = result["title"] as? String, Self.looksLikeEpisodeList(title) else { continue }
+            var components = URLComponents(string: "https://\(language).wikipedia.org/w/api.php")!
+            components.queryItems = [
+                URLQueryItem(name: "action", value: "parse"),
+                URLQueryItem(name: "page", value: title),
+                URLQueryItem(name: "prop", value: "wikitext"),
+                // The wikitext in the user's variant: zh serves Hans/Hant as asked.
+                URLQueryItem(name: "variant", value: languageVariant),
+                URLQueryItem(name: "format", value: "json"),
+            ]
+            guard let url = components.url,
+                  let pageData = await fetch(url),
+                  let page = try? JSONSerialization.jsonObject(with: pageData) as? [String: Any],
+                  let parse = page["parse"] as? [String: Any],
+                  let wikitext = parse["wikitext"] as? [String: Any],
+                  let text = wikitext["*"] as? String else { continue }
+            if WikipediaEpisodeList.episodesBySeason(fromWikitext: text).isEmpty { continue }
+            return EpisodeListPage(title: title, wikitext: text)
+        }
+        return nil
+    }
+
+    /// Titles like "疑犯追蹤集數列表", "List of Person of Interest episodes",
+    /// "Person of Interest/Episodenliste", "Episodios de Person of Interest".
+    static func looksLikeEpisodeList(_ title: String) -> Bool {
+        let lower = title.lowercased()
+        let markers = ["episode", "episoden", "épisode", "episodio", "episódio", "集数列表", "集數列表", "剧集列表", "分集", "各話", "エピソード"]
+        return markers.contains { lower.contains($0) }
+    }
+
+    struct BangumiSubject {
         var id: Int
         var name: String
         var nameCN: String?
         var summary: String?
     }
 
-    private struct BangumiEpisode {
+    struct BangumiEpisode {
         var sort: Int
         var name: String
         var nameCN: String?
         var desc: String?
+
+        init(sort: Int, name: String, nameCN: String?, desc: String?) {
+            self.sort = sort
+            self.name = name
+            self.nameCN = nameCN
+            self.desc = desc
+        }
     }
 
     private func bangumiSubject(candidates: [String]) async -> BangumiSubject? {
@@ -258,6 +487,16 @@ public actor PublicMetadataService: PublicMetadataProviding {
             if (0x3040...0x30FF).contains(scalar.value) { kana += 1 }
         }
         return han >= 12 && Double(kana) / Double(max(1, scalars.count)) < 0.18
+    }
+
+    /// Any Han characters and no kana: a Chinese title, however short.
+    static func containsHanCharacters(_ text: String) -> Bool {
+        var han = false
+        for scalar in text.unicodeScalars {
+            if (0x4E00...0x9FFF).contains(scalar.value) { han = true }
+            if (0x3040...0x30FF).contains(scalar.value) { return false }
+        }
+        return han
     }
 
     // MARK: - TVmaze

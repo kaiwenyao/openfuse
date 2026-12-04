@@ -221,4 +221,34 @@ final class RemoteMetadataFallbackTests: XCTestCase {
         XCTAssertEqual(metadata?.movieWorks?["Shows/Season 01/Inception.2010.mkv"]?.title, "Matched Inception")
         XCTAssertEqual(metadata?.movieWorks?["Shows/Season 01/Interstellar.2014.mkv"]?.title, "Matched Interstellar")
     }
+
+    /// A cache file from 0.9.14 (no resolver version) held a season without
+    /// per-episode summaries in the user's language. On first read after the
+    /// upgrade it is dropped and the directory re-resolved, instead of serving
+    /// the old text for up to 24 hours.
+    func testCacheWithoutResolverVersionIsReResolved() async throws {
+        let cache = temp()
+        let directoryPath = "Shows/Show/Season 01"
+        let key = seriesCacheKey(sourceID: "src", directoryPath: directoryPath, fileName: "Show - S01E01.mkv")
+        let oldWork = DirectoryWorkMetadata(kind: .series, title: "Old Show", year: 2010, overview: "old", posterURL: nil,
+                                           backdropURL: nil, tmdbRating: nil, tmdbVotes: nil, imdbID: nil,
+                                           externalRatings: [], seasonNumbers: [1], ratingLabels: nil)
+        let oldValue = DirectoryMetadata(work: oldWork, episodes: [], sourceLabel: "TVmaze / Wikipedia", updatedAt: Date(),
+                                         movieWorks: nil, matchState: "matched", matchNote: "TVmaze / Wikipedia")
+        let oldFile = cache.appendingPathComponent(key + ".json")
+        try JSONEncoder.openFuse.encode(SeededEnvelope(savedAt: Date(), value: oldValue)).write(to: oldFile)
+
+        let service = RemoteMetadataService(tmdb: nil, omdb: nil, cacheDirectory: cache, publicResolver: PosterResolver())
+        let stale = await service.cachedMetadata(sourceID: "src", directoryPath: directoryPath)
+        XCTAssertNil(stale, "a pre-version entry must not be served")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: oldFile.path), "and is removed")
+
+        let fresh = await service.metadata(sourceID: "src", directoryPath: directoryPath, entries: [entry("Show - S01E01.mkv")])
+        XCTAssertEqual(fresh?.work.title, "Matched Show")
+        // The new entry carries the current version and is served again.
+        let again = await service.cachedMetadata(sourceID: "src", directoryPath: directoryPath)
+        XCTAssertEqual(again?.work.title, "Matched Show")
+        let raw = try String(contentsOf: oldFile, encoding: .utf8)
+        XCTAssertTrue(raw.contains("resolverVersion"), "\(raw)")
+    }
 }

@@ -80,6 +80,12 @@ public struct DirectoryMetadata: Codable, Hashable, Sendable {
 private struct MetadataCacheEnvelope: Codable {
     var savedAt: Date
     var value: DirectoryMetadata
+    /// Which resolver wrote the entry. 0.9.15 added per-episode summaries in
+    /// the user's language; entries written before that (no version field) are
+    /// re-resolved on first read instead of serving a season without them.
+    var resolverVersion: Int?
+
+    static let current = 2
 }
 
 /// Resolves one WebDAV directory to TMDB work + season data. Only the title,
@@ -439,10 +445,16 @@ public actor RemoteMetadataService {
 
     /// A cached entry that is still valid. Builds up to 0.9.8 also persisted
     /// `networkFailure` results for 24 h; those are deleted on sight so one
-    /// flaky request never blanks a directory for a whole day.
+    /// flaky request never blanks a directory for a whole day. Entries written
+    /// by an older resolver (or without a version) are expired as well, so an
+    /// upgrade re-reads the directory with the current sources.
     nonisolated private static func readEnvelope(at url: URL, in cacheDirectory: URL) -> MetadataCacheEnvelope? {
         guard let data = try? Data(contentsOf: url),
               let envelope = try? JSONDecoder.openFuse.decode(MetadataCacheEnvelope.self, from: data) else { return nil }
+        guard envelope.resolverVersion == MetadataCacheEnvelope.current else {
+            try? FileManager.default.removeItem(at: url)
+            return nil
+        }
         guard Date().timeIntervalSince(envelope.savedAt) < ttl else { return nil }
         guard envelope.value.matchState != "networkFailure" else {
             try? FileManager.default.removeItem(at: url)
@@ -455,7 +467,8 @@ public actor RemoteMetadataService {
         // An offline result is a placeholder for the UI, not an answer.
         guard value.matchState != "networkFailure" else { return }
         let url = cacheDirectory.appendingPathComponent(key + ".json")
-        guard let data = try? JSONEncoder.openFuse.encode(MetadataCacheEnvelope(savedAt: Date(), value: value)) else { return }
+        let envelope = MetadataCacheEnvelope(savedAt: Date(), value: value, resolverVersion: MetadataCacheEnvelope.current)
+        guard let data = try? JSONEncoder.openFuse.encode(envelope) else { return }
         try? data.write(to: url, options: .atomic)
     }
 }

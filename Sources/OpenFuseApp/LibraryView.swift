@@ -206,11 +206,12 @@ struct LibraryDetailView: View {
                                     .foregroundStyle(Theme.accent)
                             }
                         } else if let overview = primary.overview, !overview.isEmpty {
-                            Text(overview)
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(Theme.secondary)
-                                .lineLimit(6)
-                                .fixedSize(horizontal: false, vertical: true)
+                            ExpandableOverview(
+                                text: overview,
+                                collapsedLines: 6,
+                                fontSize: 12.5,
+                                resetID: primary.id + MetadataLanguage.current().identifier
+                            )
                         } else {
                             Text(isMovie ? "本地视频文件" : "\(primary.seasonCount) 季 · \(primary.episodeCount) 集")
                                 .font(.system(size: 12.5))
@@ -387,10 +388,12 @@ struct LibraryDetailView: View {
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(Theme.secondary)
                         } else if let overview = episode.overview, !overview.isEmpty {
-                            Text(overview)
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(Theme.secondary)
-                                .lineLimit(1)
+                            ExpandableOverview(
+                                text: overview,
+                                collapsedLines: 1,
+                                fontSize: 10.5,
+                                resetID: episode.id
+                            )
                         }
                     }
                     Spacer()
