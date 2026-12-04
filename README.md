@@ -13,7 +13,12 @@ curl -fL --proto '=https' --proto-redir '=https' \
 
 iPhone / iPad 用数据线安装与 7 天续签：`Scripts/install-openfuse-ios.sh --device "设备名"`，前置步骤见 [INSTALL-MAC-IOS.md](Docs/INSTALL-MAC-IOS.md)。
 
-## 当前版本 0.9.10（2026-12-04）
+## 当前版本 0.9.11（2026-12-04）
+
+- **每一集都有自己的缩略图。** WebDAV 季详情页没有资料站剧照时，12 张卡片曾全部是同一张作品海报。现在按 Jellyfin 的顺序取图：同目录里与视频同名的图片或 `<文件名>-thumb.jpg` → 资料站剧照 → 从视频 10% 处截取的画面（时长未知时取第 10 秒）→ 作品海报 → 集号。截图由 App 自己完成并缓存在磁盘，第二次进入即时显示；目录里放一张 `S01E01-thumb.jpg` 就能用你自己的图。
+- **首页「继续观看」卡片统一为 16:9。** 竖版海报不再把卡片撑高，一行里的卡片顶边对齐；WebDAV 记录优先显示截取的剧集画面，缩略图逐张更新，一个慢来源不再拖住整行。213 个单元测试。[修复与验证记录](Docs/0.9.11-EPISODE-THUMBS.md) · [PR #6](https://github.com/kaiwenyao/openfuse/pull/6)
+
+## 历史版本 0.9.10（2026-12-04）
 
 - **可以在 App 内选择影视资料的语言。** 「设置 › 影视资料」新增资料语言（跟随系统 / 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Français / Deutsch / Español），简介、标题和集名不再取决于 macOS 首选语言；选「简体中文」后《Yosuga no Sora》显示「缘之空」和中文简介、中文集名。切换后已打开的目录即时重新获取，无需重启；简介语言与所选不一致时页面会提示（中文维基返回的 `zh` 代码不算不一致）。207 个单元测试。[修复与验证记录](Docs/0.9.10-METADATA-LANGUAGE.md)
 
