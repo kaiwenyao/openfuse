@@ -13,7 +13,12 @@ curl -fL --proto '=https' --proto-redir '=https' \
 
 iPhone / iPad 用数据线安装与 7 天续签：`Scripts/install-openfuse-ios.sh --device "设备名"`，前置步骤见 [INSTALL-MAC-IOS.md](Docs/INSTALL-MAC-IOS.md)。
 
-## 当前版本 0.9.8（2026-11-27）
+## 当前版本 0.9.9（2026-12-04）
+
+- **季详情页的海报和剧集图不再一直空白。** 一次网络抖动的资料解析结果曾被缓存 24 小时，页面上只剩空底色。现在失败结果不再缓存，进入目录会自动重试，页面显示「网络不可用」和「重试」；没有远端资料时使用目录自带的海报和 NFO 里的相对路径海报，剧集卡片回退到作品海报或集号。
+- **全 App 的图片共用一套加载器。** 内存 + 磁盘缓存（再次进入目录即时显示）、15 秒超时、失败重试一次、后台降采样、WebDAV 图片走鉴权下载。[修复与验证记录](Docs/0.9.9-IMAGE-LOADING.md) · [PR #5](https://github.com/kaiwenyao/openfuse/pull/5)
+
+## 历史版本 0.9.8（2026-11-27）
 
 - **macOS 可以重新从界面添加 Jellyfin / Emby。** 侧边栏和文件页的「添加来源」改为菜单，可选 WebDAV 或 Jellyfin / Emby。0.9.0 到 0.9.7 中，没有 Jellyfin 来源时界面上找不到添加入口。[PR #4](https://github.com/kaiwenyao/openfuse/pull/4)
 

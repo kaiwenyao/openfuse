@@ -1301,9 +1301,7 @@ private struct FolderListOverlay: View {
         } label: {
             HStack(spacing: 10) {
                 if let thumbnail = video.thumbnailURL, let url = URL(string: thumbnail) {
-                    AsyncImage(url: url) { image in
-                        image.resizable().aspectRatio(contentMode: .fill)
-                    } placeholder: {
+                    RemoteImage(url: url, maxPixelSize: 256) {
                         RoundedRectangle(cornerRadius: 5).fill(.white.opacity(0.10))
                     }
                     .frame(width: 64, height: 36)

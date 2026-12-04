@@ -19,69 +19,32 @@ struct LibraryPoster: View {
                         endPoint: .bottomTrailing
                     )
                 )
-            if let parsed = PosterRef.parse(work.poster) {
-                switch parsed.kind {
-                case "jellyfin":
-                    if let url = model.jellyfinPosterURL(sourceID: work.sourceID, itemID: parsed.value, tag: parsed.extra) {
-                        AsyncImage(url: url) { phase in
-                            switch phase {
-                            case .success(let image):
-                                image.resizable().scaledToFill()
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    .clipped()
-                            default:
-                                placeholder
-                            }
-                        }
-                    } else {
-                        placeholder
-                    }
-                case "plex":
-                    if let url = model.plexPosterURL(sourceID: work.sourceID, itemID: parsed.value) {
-                        AsyncImage(url: url) { phase in
-                            switch phase {
-                            case .success(let image):
-                                image.resizable().scaledToFill()
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    .clipped()
-                            default:
-                                placeholder
-                            }
-                        }
-                    } else {
-                        placeholder
-                    }
-                case "file":
-                    if let image = NSImage(contentsOfFile: parsed.value) {
-                        Image(nsImage: image).resizable().scaledToFill()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .clipped()
-                    } else {
-                        placeholder
-                    }
-                case "remote":
-                    if let url = URL(string: parsed.value) {
-                        AsyncImage(url: url) { phase in
-                            switch phase {
-                            case .success(let image):
-                                image.resizable().scaledToFill()
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    .clipped()
-                            default:
-                                placeholder
-                            }
-                        }
-                    } else {
-                        placeholder
-                    }
-                default:
-                    placeholder
-                }
+            if let parsed = PosterRef.parse(work.poster), let url = posterURL(parsed) {
+                RemoteImage(url: url, maxPixelSize: 512) { placeholder }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
             } else {
                 placeholder
             }
         }
         .clipped()
+    }
+
+    /// Every poster kind resolves to one URL; the loader handles WebDAV auth,
+    /// local files and caching, so the four branches collapse into one view.
+    private func posterURL(_ parsed: (kind: String, value: String, extra: String?)) -> URL? {
+        switch parsed.kind {
+        case "jellyfin":
+            return model.jellyfinPosterURL(sourceID: work.sourceID, itemID: parsed.value, tag: parsed.extra)
+        case "plex":
+            return model.plexPosterURL(sourceID: work.sourceID, itemID: parsed.value)
+        case "file":
+            return URL(fileURLWithPath: parsed.value)
+        case "remote":
+            return URL(string: parsed.value)
+        default:
+            return nil
+        }
     }
 
     private var placeholder: some View {

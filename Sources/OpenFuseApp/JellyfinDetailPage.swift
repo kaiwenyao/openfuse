@@ -159,14 +159,7 @@ struct JellyfinDetailPage: View {
             type: "Backdrop",
             maxWidth: 1600
         ) {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable().scaledToFill()
-                default:
-                    fallbackHeroBackground
-                }
-            }
+            RemoteImage(url: url, maxPixelSize: 2048) { fallbackHeroBackground }
         } else {
             fallbackHeroBackground
         }
@@ -181,16 +174,10 @@ struct JellyfinDetailPage: View {
                 maxWidth: 400
             ) {
                 HStack {
-                    AsyncImage(url: poster) { phase in
-                        if case .success(let image) = phase {
-                            image.resizable().scaledToFill()
-                        } else {
-                            Color.clear
-                        }
-                    }
-                    .frame(width: 110, height: 165)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .padding(.leading, 24)
+                    RemoteImage(url: poster, maxPixelSize: 256) { Color.clear }
+                        .frame(width: 110, height: 165)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .padding(.leading, 24)
                     Spacer()
                 }
             }
@@ -357,15 +344,11 @@ struct JellyfinDetailPage: View {
                 ZStack(alignment: .bottom) {
                     RoundedRectangle(cornerRadius: 8).fill(Theme.elevated)
                     if let url = model.jellyfinImageURL(source: source, item: episode, maxWidth: 480) {
-                        AsyncImage(url: url) { phase in
-                            if case .success(let image) = phase {
-                                image.resizable().scaledToFill()
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    .clipped()
-                            } else {
-                                Image(systemName: "film.fill").foregroundStyle(Theme.secondary)
-                            }
+                        RemoteImage(url: url, maxPixelSize: 256) {
+                            Image(systemName: "film.fill").foregroundStyle(Theme.secondary)
                         }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
                     } else {
                         Image(systemName: "film.fill").foregroundStyle(Theme.secondary)
                     }
@@ -486,13 +469,7 @@ struct JellyfinDetailPage: View {
             ZStack {
                 Circle().fill(Theme.elevated)
                 if let url = model.jellyfinPersonImageURL(source: source, person: person) {
-                    AsyncImage(url: url) { phase in
-                        if case .success(let image) = phase {
-                            image.resizable().scaledToFill()
-                        } else {
-                            personPlaceholder
-                        }
-                    }
+                    RemoteImage(url: url, maxPixelSize: 128) { personPlaceholder }
                 } else {
                     personPlaceholder
                 }

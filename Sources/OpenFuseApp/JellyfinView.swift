@@ -167,7 +167,7 @@ struct JellyfinBrowserView: View {
     }
 
     /// Library entries and episodes use 16:9 art; movies and show posters use
-    /// 2:3. The aspect container belongs to the grid cell so an AsyncImage's
+    /// 2:3. The aspect container belongs to the grid cell so a picture's
     /// intrinsic size can never stretch across neighbouring columns.
     private func cardAspect(_ entry: JellyfinItem) -> CGFloat {
         switch entry.itemType {
@@ -203,20 +203,11 @@ struct JellyfinBrowserView: View {
                         item: entry,
                         maxWidth: entry.itemType == "Movie" || entry.itemType == "Series" ? 400 : 640
                     ) {
-                        AsyncImage(url: imageURL) { phase in
-                            switch phase {
-                            case .success(let image):
-                                image
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    .clipped()
-                            case .failure:
-                                placeholderIcon(entry)
-                            default:
-                                ProgressView().controlSize(.small)
-                            }
+                        RemoteImage(url: imageURL, maxPixelSize: 512) {
+                            placeholderIcon(entry)
                         }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
                     } else {
                         placeholderIcon(entry)
                     }

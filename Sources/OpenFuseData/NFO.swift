@@ -108,6 +108,12 @@ private final class NFOParser: NSObject, XMLParserDelegate {
             metadata.posterURL = url
             return
         }
+        // A relative name next to a remote NFO is a picture on the same
+        // server (it may need the source's credentials), not a local file.
+        if ["http", "https"].contains(baseURL.scheme?.lowercased() ?? "") {
+            metadata.posterURL = baseURL.appendingPathComponent(value)
+            return
+        }
         let candidate = baseURL.appendingPathComponent(value)
         if FileManager.default.fileExists(atPath: candidate.path) {
             metadata.posterPath = candidate.path

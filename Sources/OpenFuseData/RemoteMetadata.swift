@@ -90,7 +90,7 @@ public actor RemoteMetadataService {
     private let publicResolver: any PublicMetadataProviding
     public let language: MetadataLanguage
     private let cacheDirectory: URL
-    private let ttl: TimeInterval = 24 * 60 * 60
+    private static let ttl: TimeInterval = 24 * 60 * 60
 
     public init(
         tmdb: TMDBClient?,
@@ -114,7 +114,8 @@ public actor RemoteMetadataService {
         nfo: NFOMetadata? = nil,
         override: LibraryOverride? = nil,
         matchTitle: String? = nil,
-        matchYear: Int? = nil
+        matchYear: Int? = nil,
+        directoryPosterURL: String? = nil
     ) async -> DirectoryMetadata? {
         let playable = entries.filter { !$0.isDirectory && $0.isPlayableVideo }
         guard !playable.isEmpty else { return nil }
@@ -169,6 +170,7 @@ public actor RemoteMetadataService {
         let fallbackYear = matchYear ?? override?.year ?? nfo?.year ?? yearHint
         let fallbackOverview = override?.overview ?? nfo?.overview
         let fallbackPoster = (override?.poster.flatMap(URL.init(string:)) ?? nfo?.posterURL)?.absoluteString
+            ?? directoryPosterURL
         var episodes: [DirectoryEpisodeMetadata] = []
         var movieWorks: [String: DirectoryWorkMetadata] = [:]
         var primaryWork: DirectoryWorkMetadata?
@@ -321,6 +323,9 @@ public actor RemoteMetadataService {
         if let poster = override?.poster.flatMap(URL.init(string:)) ?? nfo?.posterURL {
             work.posterURL = poster.absoluteString
         }
+        // A picture shipped inside the directory is the last resort, so it
+        // never hides a poster the matched work already provides.
+        if work.posterURL == nil { work.posterURL = directoryPosterURL }
         if !movieWorks.isEmpty {
             for key in movieWorks.keys {
                 guard var item = movieWorks[key] else { continue }
@@ -330,6 +335,7 @@ public actor RemoteMetadataService {
                 if let poster = override?.poster.flatMap(URL.init(string:)) ?? nfo?.posterURL {
                     item.posterURL = poster.absoluteString
                 }
+                if item.posterURL == nil { item.posterURL = directoryPosterURL }
                 movieWorks[key] = item
             }
         }
@@ -394,9 +400,7 @@ public actor RemoteMetadataService {
         for file in files where file.hasPrefix(prefix) && file.hasSuffix(".json") {
             guard file.contains("-\(language.identifier)-") else { continue }
             let url = cacheDirectory.appendingPathComponent(file)
-            guard let data = try? Data(contentsOf: url),
-                  let envelope = try? JSONDecoder.openFuse.decode(MetadataCacheEnvelope.self, from: data),
-                  Date().timeIntervalSince(envelope.savedAt) < ttl else { continue }
+            guard let envelope = Self.readEnvelope(at: url, in: cacheDirectory) else { continue }
             if envelope.value.work.kind == .series {
                 let season = VideoNaming.seasonNumber(fromFolder: folder)
                 let key = Self.cacheKey(
@@ -428,13 +432,26 @@ public actor RemoteMetadataService {
 
     private func readCache(_ key: String) -> DirectoryMetadata? {
         let url = cacheDirectory.appendingPathComponent(key + ".json")
+        return Self.readEnvelope(at: url, in: cacheDirectory)?.value
+    }
+
+    /// A cached entry that is still valid. Builds up to 0.9.8 also persisted
+    /// `networkFailure` results for 24 h; those are deleted on sight so one
+    /// flaky request never blanks a directory for a whole day.
+    nonisolated private static func readEnvelope(at url: URL, in cacheDirectory: URL) -> MetadataCacheEnvelope? {
         guard let data = try? Data(contentsOf: url),
-              let envelope = try? JSONDecoder.openFuse.decode(MetadataCacheEnvelope.self, from: data),
-              Date().timeIntervalSince(envelope.savedAt) < ttl else { return nil }
-        return envelope.value
+              let envelope = try? JSONDecoder.openFuse.decode(MetadataCacheEnvelope.self, from: data) else { return nil }
+        guard Date().timeIntervalSince(envelope.savedAt) < ttl else { return nil }
+        guard envelope.value.matchState != "networkFailure" else {
+            try? FileManager.default.removeItem(at: url)
+            return nil
+        }
+        return envelope
     }
 
     private func writeCache(_ key: String, _ value: DirectoryMetadata) {
+        // An offline result is a placeholder for the UI, not an answer.
+        guard value.matchState != "networkFailure" else { return }
         let url = cacheDirectory.appendingPathComponent(key + ".json")
         guard let data = try? JSONEncoder.openFuse.encode(MetadataCacheEnvelope(savedAt: Date(), value: value)) else { return }
         try? data.write(to: url, options: .atomic)
