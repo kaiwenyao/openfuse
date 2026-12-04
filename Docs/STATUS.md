@@ -4,6 +4,8 @@
 
 更新：2026-12-04。基线 Infuse 8.5.10。
 
+0.9.13 播放悬浮窗改为短暂出现：打开时闪现 1 秒，光标或键盘活动后空闲 1.5 秒隐藏，暂停不再钉住面板；光标离开画面立即隐藏，面板隐藏时光标一起隐藏，VoiceOver 运行时不自动隐藏（对齐 Infuse 8.5.10）。[修复与验证记录](0.9.13-CHROME-AUTO-HIDE.md) · [PR #8](https://github.com/kaiwenyao/openfuse/pull/8)
+
 0.9.12 修复网格卡片两行标题错位：文件页、Jellyfin 直连浏览、媒体库海报和 Plex 浏览的卡片标题固定按两行占位，折行的长名称不再把自己的缩略图顶上去、把副标题压下来；`GridItem` 按顶边对齐兜底。[修复与验证记录](0.9.12-GRID-ALIGNMENT.md) · [PR #7](https://github.com/kaiwenyao/openfuse/pull/7)
 
 0.9.11 修复 WebDAV 季详情页每集都显示同一张海报：按 Jellyfin 顺序取图（同名图 / `<文件名>-thumb.jpg` → 资料站剧照 → 从视频 10% 处截取的帧 → 海报 → 集号），截图缓存在磁盘；首页「继续观看」卡片统一 16:9，竖版海报不再撑高卡片。[修复与验证记录](0.9.11-EPISODE-THUMBS.md) · [PR #6](https://github.com/kaiwenyao/openfuse/pull/6)

@@ -26,7 +26,7 @@ OpenFuse 把分散在网盘、NAS 和媒体服务器里的电影与剧集，整�
 - **少有打不开的格式。** 基于 libmpv，并启用 VideoToolbox 硬件解码。MKV、MP4 等常见封装都能直接播放，包括 HEVC Main 10 片源。
 - **HDR10。** 支持 EDR 的显示器上直接输出 HDR，其余显示器自动色调映射到 SDR。
 - **多声道音频。** 支持 E-AC-3 5.1 等多声道音轨。可以在播放器里指定音频输出设备，也可以用 AirPlay 投放到其他设备。
-- **悬浮控制面板。** 面板可拖动，空闲后淡出；可以调整倍速、切换上一集 / 下一集。悬停进度条可以预览缩略图（Jellyfin 优先使用服务器的 Trickplay 图集）。缓冲时会显示进度、已缓存大小和下载速度。
+- **悬浮控制面板。** 面板可拖动，打开时只闪现约 1 秒就隐藏；移动光标立即出现，静止约 1.5 秒后再次隐藏，光标移出画面则立即隐藏（光标随面板一起隐藏）。可以调整倍速、切换上一集 / 下一集。悬停进度条可以预览缩略图（Jellyfin 优先使用服务器的 Trickplay 图集）。缓冲时会显示进度、已缓存大小和下载速度。
 
 ### 字幕
 
@@ -91,7 +91,7 @@ curl -fL --proto '=https' --proto-redir '=https' \
 | 用途 | 命令 |
 | --- | --- |
 | 离线安装已下载的 ZIP | `bash install-openfuse-macos.sh --app OpenFuse-macos.zip` |
-| 安装指定版本 | `bash install-openfuse-macos.sh --release v0.9.12` |
+| 安装指定版本 | `bash install-openfuse-macos.sh --release v0.9.13` |
 | 安装到其他目录 | `bash install-openfuse-macos.sh --prefix ~/Applications` |
 | 卸载（保留来源和观看记录） | `bash install-openfuse-macos.sh --uninstall` |
 
@@ -130,7 +130,7 @@ curl -fL --proto '=https' --proto-redir '=https' \
 
 ## 最新版本
 
-**0.9.12**（2026-12-04）：网格里折成两行的长标题不再让卡片错位，同一行的缩略图、标题和副标题重新对齐。
+**0.9.13**（2026-12-04）：播放器的悬浮控制面板打开时只闪现约 1 秒，移动光标立即出现，静止约 1.5 秒后隐藏；暂停时同样隐藏，光标随面板一起隐藏。
 
 完整的版本记录见 [CHANGELOG.md](CHANGELOG.md)。
 

@@ -2,6 +2,10 @@
 
 OpenFuse for macOS 各版本面向用户的变化。安装包见 [GitHub Releases](https://github.com/kaiwenyao/openfuse/releases)，安装与升级方法见 [README](README.md#安装)。
 
+## 0.9.13 — 2026-12-04
+
+- **悬浮控制面板不再长时间盖在画面上。** 打开视频时面板只闪现约 1 秒，随后自动隐藏；移动光标立即出现，静止约 1.5 秒后再次隐藏，光标移出画面则立即隐藏。暂停时面板同样会隐藏，移动光标即可再出现；面板隐藏时光标一起隐藏，鼠标一动就恢复。做法对齐 Infuse，并保留悬停面板、字幕弹层、拖动时间轴、键盘操作期间不隐藏的规则；VoiceOver 运行时不会自动隐藏。新增 `Scripts/run-chrome-auto-hide.sh` 验收脚本。[修复与验证记录](Docs/0.9.13-CHROME-AUTO-HIDE.md) · [PR #8](https://github.com/kaiwenyao/openfuse/pull/8)
+
 ## 0.9.12 — 2026-12-04
 
 - **网格里折成两行的标题不再让卡片错位。** 文件页、Jellyfin 直连浏览、媒体库海报和 Plex 浏览的卡片标题最多两行，现在每张卡片都按两行占位：像「Fullmetal Alchemist Brotherhood (2009)」这样的长名称完整显示，同行的缩略图、标题首行和副标题各自在同一水平线上，不再出现长名卡片的缩略图上移、副标题下移。新增 `Scripts/run-grid-alignment.sh` 截图核对。[修复与验证记录](Docs/0.9.12-GRID-ALIGNMENT.md) · [PR #7](https://github.com/kaiwenyao/openfuse/pull/7)
