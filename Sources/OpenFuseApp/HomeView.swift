@@ -1387,7 +1387,7 @@ struct HomeView: View {
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
             } else {
                 LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 160, maximum: 200), spacing: 20)],
+                    columns: [GridItem(.adaptive(minimum: 160, maximum: 200), spacing: 20, alignment: .top)],
                     alignment: .leading,
                     spacing: 22
                 ) {

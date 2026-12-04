@@ -276,7 +276,7 @@ struct WebDAVBrowserView: View {
 
                 ScrollView {
                     if layout == .grid {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 230), spacing: 18)], spacing: 20) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 230), spacing: 18, alignment: .top)], spacing: 20) {
                             ForEach(entries) { entry in card(entry) }
                         }
                         .padding(.horizontal, 22)
@@ -819,7 +819,11 @@ struct WebDAVBrowserView: View {
                         (metadataEpisode(for: entry).map { "\($0.label) — \($0.title)" } ?? entry.name))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.text)
-                    .lineLimit(2)
+                    // Every card reserves two title lines, so a name that
+                    // wraps cannot make its card taller than its neighbours
+                    // and shift its thumbnail and subtitle within the row.
+                    .lineLimit(2, reservesSpace: true)
+                    .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(entry.isDirectory ? "文件夹" : byteString(entry.size))
                     .font(.system(size: 10.5)).foregroundStyle(Theme.secondary)

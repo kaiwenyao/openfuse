@@ -152,7 +152,7 @@ struct JellyfinBrowserView: View {
         } else {
             ScrollView {
                 LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 190, maximum: 240), spacing: 20)],
+                    columns: [GridItem(.adaptive(minimum: 190, maximum: 240), spacing: 20, alignment: .top)],
                     alignment: .leading,
                     spacing: 24
                 ) {
@@ -231,7 +231,9 @@ struct JellyfinBrowserView: View {
                 Text(entry.name)
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                    .lineLimit(2)
+                    // Two lines are always reserved so a wrapping title keeps
+                    // the card the same height as the rest of its row.
+                    .lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(entry.subtitle)

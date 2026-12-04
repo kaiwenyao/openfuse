@@ -93,7 +93,9 @@ struct LibraryCard: View {
                 Text(work.title)
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                    .lineLimit(2)
+                    // Reserve both lines so long titles never make a card
+                    // taller than the others in its row.
+                    .lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.leading)
                 Text(subtitle)
                     .font(.system(size: 10.5))
