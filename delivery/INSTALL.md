@@ -1,10 +1,10 @@
-# OpenFuse 0.9.11 · macOS 安装
+# OpenFuse 0.9.12 · macOS 安装
 
 ## 包内容
 
 ```text
-delivery/OpenFuse-macos.zip              约 30 MiB，自包含 libmpv 及依赖，版本 0.9.11（2f54457）
-delivery/OpenFuse-macos.zip.sha256       736a4d3d1c2a8db69521f2f3af8d506df66dd4d995947dcb7f0fbe7047568fd2
+delivery/OpenFuse-macos.zip              约 30 MiB，自包含 libmpv 及依赖，版本 0.9.12（0332bdb）
+delivery/OpenFuse-macos.zip.sha256       c7ea6bf1a330023a5da0ce7aea4bedf8586a2403169dffcc38933b735011de19
 delivery/install-openfuse-macos.sh       安装/升级脚本
 ```
 
@@ -53,5 +53,5 @@ open /Applications/OpenFuse.app
 - `unzip -t`：无错误。
 - `shasum -a 256 -c OpenFuse-macos.zip.sha256`：`OpenFuse-macos.zip: OK`。
 - 解包应用通过 `codesign --verify --deep --strict`。`otool -L` 检查了可执行文件和内置动态库，确认依赖已打包。
-- 解包应用通过本地 HEVC MKV 样片播放和截图验证（3 秒处位置 2.33 秒，`videoSync` 为 `audio`）。`Scripts/run-episode-thumbs.sh` 在本地 WebDAV 夹具上验证 `-thumb.jpg` 旁车图、视频截图、失败回退海报、磁盘缓存和首页卡片对齐。见 [TEST-RESULTS.md](TEST-RESULTS.md)。
-- 离线安装 `--prefix /tmp/openfuse-install-0911 --no-launch --sign adhoc`：成功，版本 `0.9.11`，安装后签名校验通过。
+- 解包应用通过本地 HEVC MKV 样片播放和截图验证（3 秒处位置 3.04 秒，`videoSync` 为 `audio`）。解包应用连接本地 WebDAV 夹具打开混放短名与两行长名的根目录，截图逐行测量四张卡片的缩略图（278–519）、标题首行（540）和副标题（611）各自在同一条线上，与开发构建结果相同。见 [TEST-RESULTS.md](TEST-RESULTS.md)。
+- 离线安装 `--prefix /tmp/openfuse-install-0912 --no-launch --sign adhoc`：成功，版本 `0.9.12`，安装后签名校验通过。

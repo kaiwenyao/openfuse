@@ -1,5 +1,18 @@
 # OpenFuse macOS 交付验证
 
+## 0.9.12 网格卡片对齐
+
+- 构建提交 `0332bdb`，Apple Silicon，验证环境为 macOS 27.2.1。
+- `swift test` 通过 213 项，0 失败，1 项实网用例按设计跳过（本轮为纯布局改动，未新增单测）。ZIP 完整性、SHA-256、解包应用签名及安装脚本语法检查均通过，`otool -L` 检查可执行文件和 51 个内置动态库，没有指向 Homebrew 的依赖。
+- 解包应用播放本地 HEVC MKV 样片：3 秒处报告位置 3.042 秒、`videoSync` 为 `audio`，生成 2360 × 1520 截图。
+- 新增 `Scripts/run-grid-alignment.sh`：夹具根目录混放三个短名与两个两行长名文件夹，打开根目录截图并逐行测量。修复前三张短名卡片的缩略图为 278–519 行、长名卡片为 293–534（相差 15 px），副标题 596 vs 611；修复后四张卡片的缩略图均为 278–519、标题首行 540、副标题 611。截图 `screenshots/14-grid-alignment-before.png`、`15-grid-alignment-after.png`。
+- 解包应用连接同一夹具、打开同一根目录截图，测量结果与开发构建相同（278–519 / 540 / 611）。
+- Jellyfin 直连浏览（`--jellyfin-browse`）、媒体库海报（`--home --sidebar library`）和 Plex 浏览（`run-plex-browser.sh` 的 `section.png`）网格截图无回归。
+- 回归：`run-webdav-browser.sh` 通过。`run-plex-browser.sh` 四张截图齐全，但播放阶段的「外挂简体字幕」断言失败（`selectedSubtitle` 为 `plex-stream:401:2`）；用修复前的代码重跑结果相同，是既有问题，与本次改动无关。
+- 离线安装 `--app OpenFuse-macos.zip --prefix /tmp/openfuse-install-0912 --no-launch --sign adhoc`：成功，版本 `0.9.12`，`codesign --verify --deep --strict` 通过。
+- 未验证：真实来源（OpenList → 百度网盘）没有重新截图，开发构建读取 Keychain 会被授权对话框挡住；夹具使用了与问题截图相同的四个文件夹名。
+- SHA-256 为 `c7ea6bf1a330023a5da0ce7aea4bedf8586a2403169dffcc38933b735011de19`。
+
 ## 0.9.11 每集缩略图与首页排版
 
 - 构建提交 `2f54457`，Apple Silicon，验证环境为 macOS 27.2.1。
