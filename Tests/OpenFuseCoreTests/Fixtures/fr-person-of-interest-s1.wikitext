@@ -1,0 +1,1226 @@
+<!-- Stored wikitext snapshot for Tests/OpenFuseCoreTests/WikipediaEpisodeListTests.swift.
+     Source: https://fr.wikipedia.org/wiki/Saison_1_de_Person_of_Interest
+     Fetched 2026-12-04 via the MediaWiki API (action=parse&prop=wikitext).
+     Content: Creative Commons Attribution-ShareAlike 4.0 (Wikimedia contributors).
+     Test data only; never shipped in the app. -->
+{{Titre mis en forme|Saison 1 de ''{{Langue|en|Person of Interest}}''}}
+{{Infobox Saison de série télévisée
+ | nom			= Saison 1 de ''{{Langue|en|Person of Interest}}''
+ | image		= Person of Interest logo.svg
+ | légende		= Logotype original de la série.
+ | série		= {{Langue|en|[[Person of Interest]]}}
+ | pays			= {{États-Unis}}
+ | chaine		= [[Columbia Broadcasting System|CBS]]
+ | première diffusion	= {{date|22|septembre|2011|à la télévision}}
+ | dernière diffusion	= {{date|17|mai|2012|à la télévision}}
+ | nombre épisodes	= 23
+ | saison précédente	= 
+ | saison suivante	= [[Saison 2 de Person of Interest|Saison 2]]
+ | liste des épisodes	= [[Liste des épisodes de Person of Interest|Liste des épisodes de ''{{Langue|en|Person of Interest}}'']]
+}}
+
+Cet article présente les '''vingt-trois épisodes'''<ref name="thefutoncritic">{{en}} {{lien web|url=http://thefutoncritic.com/showatch/person-of-interest/listings/|titre=« Listings titles and dates US »|site=The Futon Critic.com|consulté le=21 novembre 2013}}.</ref> de la '''première saison''' de la [[série télévisée]] [[États-Unis|américaine]] '''''{{Langue|en|[[Person of Interest]]}}'''''.
+
+== Synopsis ==
+Un ex-agent de la [[Central Intelligence Agency|CIA]], [[John Reese (personnage de fiction)|John Reese]], présumé mort, est engagé par un mystérieux milliardaire reclus, Harold Finch, qui a inventé un programme sur ordinateur, [[Person of Interest#La Machine|la Machine]], capable de prédire et d'identifier toutes personnes directement ou indirectement impliquées dans des crimes à [[New York]].
+
+=== Résumé de la saison ===
+Ancien agent paramilitaire présumé mort, John Reese est un homme perdu et meurtri, pas loin de se suicider quand il est pris dans le métro dans une altercation avec des voyous. Il est sauvé et recruté par Harold Finch, un mystérieux milliardaire reclus, qui lui propose de sauver des gens ordinaires de crimes sur le point de se produire à New York et ses environs grâce aux renseignements d'un système de surveillance de masse, conçu initialement pour prévenir des attaques terroristes imminentes. Étant le créateur de ce système qu'il nomme « la Machine », Harold veut recruter Reese afin d'empêcher les crimes d'être produits.
+
+Les actions de Reese et de Harold vont attirer à ces derniers, du fait de l'illégalité de leur mission, l'attention de plusieurs antagonistes. Premièrement, Reese est confronté à plusieurs flics véreux qui braquent les dealers et réduisent au silence tous les témoins. Après avoir tué James Stills, le chef du groupe, Reese épargne et recrute Lionel Fusco, afin d'avoir une source de renseignements dans la police. Le lieutenant Carter, une policière intègre, se met à traquer John Reese, surnommé alors : « l'homme au costume ». Malgré le fait que celui-ci la sauve dans l'épisode 9 (''Il faut sauver Carter''), elle va tout de même aider l'agent Snow, l'ancien agent de liaison de Reese à la CIA, à mettre la main sur lui. Lorsqu'elle se rend compte que la seule intention de Snow est de le tuer, elle aide Reese à s'échapper. C'est ainsi qu'elle commence à travailler avec Reese et Finch, ne sachant toujours pas que Lionel Fusco, qui a été muté dans son commissariat, travaille aussi pour eux. Cette situation va les mener à se méfier l'un de l'autre durant toute la seconde moitié de la saison, jusqu'à ce qu'ils apprennent enfin qu'ils sont du même côté dans l'épisode 23.
+
+Dans le même temps, Reese sauve sans le savoir un homme dénommé Charlie Burton, qui se nomme en réalité Carl Elias, et qui est le chef d'un gang mafieux à New York. Ce dernier est ambitieux et prévoit de tuer les 5 Parrains de la ''Cosa Nostra'' afin d'avoir la mainmise sur la pègre de New York. Ce dernier réussit partiellement puisque la DRH (''H.R.''), une organisation formée de policiers et fonctionnaires municipaux corrompus vont le trahir, ce qui aura pour conséquence son arrestation. Mais Elias a désormais conquis la ville et ses hommes de main la dirigent pour lui.
+
+La DRH est impliquée dans la plupart des actions du crime organisé. C'est d'ailleurs cette organisation qui planifie l'assassinat de Carter dans l'épisode 9. Après avoir sauvé Fusco de l'un de leurs membres, Reese décide d'utiliser le meurtre de ce dernier à leur avantage et convainc Fusco d'intégrer leur organisation sous couverture.
+
+Dans l'épisode 13, Finch voit ses ordinateurs piratés par une mystérieuse femme surnommée Root, un hacker très doué qui engage des mercenaires et qui vend ses services aux plus offrants. Celle-ci s’avérera plus tard être la personne d'intérêt de l'épisode final : elle paye la DRH pour son propre assassinat afin que Reese la sauve, dans le but d'atteindre Finch et celui-ci est kidnappé par Root. Dans la dernière scène, Reese s'adresse indirectement à [[Person of Interest#La Machine|la Machine]] à l'aide d'une caméra : {{Citation|Sa vie est en danger parce qu'il travaillait pour toi. Alors tu vas m'aider à le sortir de là}}. Peu après, un téléphone public sonne, Reese décroche.
+
+Dans les flashbacks, nous apprenons que John était un soldat qui voulait partager sa vie avec la femme de sa vie, Jessica. Mais les attentats du 11 Septembre vont le pousser à se réengager et ne voulant pas faire souffrir Jessica avec la nouvelle de sa mort, il décide de rompre avec elle. Il finira par être engagé dans la CIA et sera le binôme de Kara Stanton, sous les ordres de Mark Snow, leur agent de liaison. Après plusieurs années de mission durant lesquels Kara lui donnera le nom ''Reese'', les deux partenaires vont être envoyés par Snow et Alicia Corwin, l'adjointe du Président de la Sécurité Nationale (APNSA), à Ordos en Chine. Leur mission consiste à sécuriser un ordinateur contenant un virus dangereux (qui en réalité un code source de la Machine). Mais la mission s'avère être un piège puisque John et Kara auront aussi reçu l'ordre de tuer leur binôme et un missile balistique est lancé sur leur position, les laissant pour mort. Retournant aux États-Unis, John apprend que Jessica a été assassinée par son mari saoul, faisant passer sa mort pour un accident de voiture. Reese se rend quelque temps plus tard chez cet homme pour se venger. Quant à Kara, qui a elle aussi survécu, revient sur New York dans l'épisode 21 et kidnappe l'agent Snow. Les objectifs de Kara demeurent encore inconnus.
+
+Finch, quant à lui, travaillait déjà sur la Machine en 2002, avec l'aide de son ami Nathan Ingram. Il l'a offerte contre un [[dollar américain|dollar]] symbolique et s'est ensuite fait passer pour mort afin de protéger sa fiancée Grace. Ingram décède en 2010 d'une cause encore inconnue. Enfin, Alicia Corwin, l'une des seules personnes au monde à connaître l'existence de la Machine, se fait tuer par Root alors qu'elle interrogeait Finch.
+
+== Distribution ==
+=== Acteurs principaux ===
+* [[Jim Caviezel]] <small>(VF : [[Jean-Pierre Michaël]])</small> : [[John Reese (personnage de fiction)|John Reese]]
+* [[Michael Emerson]] <small>(VF : [[Jean-Luc Kayser]])</small> : Harold Finch
+* [[Taraji P. Henson]] <small>(VF : [[Annie Milon]])</small> : [[Personnages de Person of Interest#Jocelyn « Joss » Carter|Lieutenant Joss Carter]]
+* [[Kevin Chapman (acteur)|Kevin Chapman]] <small>(VF : [[Gérard Darier]])</small> : [[Personnages de Person of Interest#Lionel Fusco|Lieutenant Lionel Fusco]]
+
+=== Acteurs récurrents ===
+* [[Elizabeth Marvel]] <small>(VF : Ariane Deviègue)</small> : [[Personnages de Person of Interest#Alicia Corwin|Alicia Corwin]] <small>(5 épisodes)</small>
+* [[Susan Misner]] <small>(VF : [[Déborah Perret]])</small> : [[Personnages de Person of Interest#Jessica Arndt|Jessica Arndt]] <small>(5 épisodes)</small>
+* [[Enrico Colantoni]] <small>(VF : [[Guillaume Lebon]])</small> : [[Personnages de Person of Interest#Carl Elias|Carl Elias]] <small>(5 épisodes)</small>
+* [[Robert John Burke]] <small>(VF : [[Guillaume Orsat]])</small> : [[Personnages de Person of Interest#Patrick Simmons, Arthur Lynch, et Womack|Officier Patrick Simmons]] <small>(4 épisodes)</small>
+* [[Michael Kelly (acteur)|Michael Kelly]] <small>(VF : [[Marc Saez]])</small> : [[Personnages de Person of Interest#Mark Snow|Marc Snow]] <small>(4 épisodes)</small>
+* [[Brennan Brown]] <small>(VF : [[Bruno Dubernat]])</small> : [[Personnages de Person of Interest#Nicholas Donnelly|Agent Spécial Nicholas Donnelly]] <small>(4 épisodes)</small>
+* [[Al Sapienza]] <small>(VF : Alexandre Cross)</small> : [[Personnages de Person of Interest#Raymond Terney|Lieutenant Raymond Terney]] <small>(4 épisodes)</small>
+* {{Lien|langue=en|fr=Anthony Mangano}} <small>(VF : Yann Le Madic)</small> : [[Personnages de Person of Interest#Bill Szymanski et Kane|Lieutenant Kane]] <small>(4 épisodes)</small>
+* [[David Valcin]] <small>(VF : Raphaël Cohen)</small> : [[Personnages de Person of Interest#Anthony S. Marconi alias « Scarface »|Anthony S. Marconi alias « Scarface »]] <small>(4 épisodes)</small>
+* [[Paige Turco]] <small>(VF : [[Micky Sébastian]])</small> : [[Personnages de Person of Interest#Zoe Morgan|Zoe Morgan]] <small>(3 épisodes)</small>
+* [[Brett Cullen]] <small>(VF : [[Jean-Louis Faure (acteur)|Jean-Louis Faure]])</small> : [[Personnages de Person of Interest#Nathan Ingram|Nathan Ingram]] <small>(3 épisodes)</small>
+* [[Mark Margolis]] <small>(VF : [[Christian Pélissier]])</small> : [[Personnages de Person of Interest#Gianni Moretti|Gianni Moretti]] <small>(3 épisodes)</small>
+* {{Lien|langue=en|fr=Michael Mulheren}} <small>(VF : [[Philippe Nahon]])</small> : [[Personnages de Person of Interest#Patrick Simmons, Arthur Lynch, et Womack|Capitaine Arthur Lynch]] <small>(3 épisodes)</small>
+* [[John Fiore]] <small>(VF : Michel Voletti)</small> : [[Personnages de Person of Interest#Patrick Simmons, Arthur Lynch, et Womack|Capitaine Womack]] <small>(3 épisodes)</small>
+* [[Annie Parisse]] <small>(VF : [[Natacha Muller]])</small> : [[Personnages de Person of Interest#Kara Stanton|Kara Stanton]] <small>(3 épisodes)</small>
+* {{Lien|langue=en|fr=Darien Sills-Evans}} <small>(VF : [[Guillaume Orsat]])</small> : [[Personnages de Person of Interest#Tyrell Evans|Tyrell Evans]] <small>(3 épisodes)</small>
+
+=== Invités ===
+{{Colonnes|nombre=2|
+* [[James Hanlon]] <small>(VF : [[Bertrand Liebert]])</small> : [[Personnages de Person of Interest#James Stills|Lieutenant Stills]] <small>(épisode 1)</small>
+* [[Natalie Zea]] <!--<small>(VF : [[]])</small> -->: Diane Hansen <small>(épisode 1)</small>
+* [[William Sadler]] <!--<small>(VF : [[]])</small> -->: James Wheeler <small>(épisode 1)</small>
+* [[Molly Price]] <small>(VF : [[Marjorie Frantz]])</small> : Elizabeth Whitaker <small>(épisode 2)</small>
+* [[John Hillner]] <small>(VF : [[Hervé Bellon]])</small> : Bill <small>(épisode 2)</small>
+* [[James Carpinello]] <small>(VF : [[Anatole de Bodinat]])</small> : Joey Durban <small>(épisode 3)</small>
+* [[Vincent Laresca]] <small>(VF : [[Bruno Choël]])</small> : Lieutenant Molina <small>(épisode 3)</small>
+* [[Ruben Santiago-Hudson]] <small>(VF : [[Sylvain Lemarié]])</small> : Sam Latimer <small>(épisode 3)</small>
+* [[Sean McCarthy]] <!--<small>(VF : [[]])</small> -->: Lee Fusco <small>(épisodes 4 et 20)</small>
+* [[Linda Cardellini]] <small>(VF : Julie Turin)</small> : {{Dr}} Megan Tillman <small>(épisode 4)</small>
+* [[Adam Rothenberg]] <small>(VF : [[Denis Laustriat]])</small> : Andrew Benton <small>(épisode 4)</small>
+* [[David Costabile]] <small>(VF : [[Tanguy Goasdoué]])</small> : Juge Samuel Gates <small>(épisode 5)</small>
+* [[Michael Cerveris]] <!--<small>(VF : [[]])</small> -->: Jarek Koska <small>(épisode 5)</small>
+* [[Allan Louis]] <small>(VF : Frantz Confiac)</small> : Inspecteur Olson <small>(épisodes 5 et 10)</small>
+* [[Tim Guinee]] <small>(VF : [[Constantin Pappas]])</small> : Mark Lawson <small>(épisode 6)</small>
+* [[Dan Hedaya]] <small>(VF : [[Jean-Claude Montalban]])</small> : Bernie Sullivan <small>(épisode 6)</small>
+* [[Morgan Spector]] <small>(VF : Jérémy Bardeau)</small> : [[Personnages de Person of Interest#Peter Yogorov|Peter Yogorov]] <small>(épisode 7)</small>
+* [[Olek Krupa]] <small>(VF : [[Patrick Messe]])</small> : Ivan Yogorov <small>(épisode 7)</small>
+* [[Mike McGlone]] <small>(VF : [[Jérôme Pauwels]])</small> : [[Personnages de Person of Interest#Bill Szymanski et Kane|Lieutenant Bill Szymanski]] <small>(épisodes 7 et 17)</small>
+* [[Enver Gjokaj]] <small>(VF : [[Jérémy Prévost]])</small> : Laszlo Yogorov <small>(épisode 7)</small>
+* [[Alan Dale]] <small>(VF : [[Georges Claisse]])</small> : Ulrich Kohl <small>(épisode 8)</small>
+* [[Laila Robins]] <small>(VF : Élisabeth Fargeot)</small> : Anja Kohl <small>(épisode 8)</small>
+* [[Larry Pine]] <small>(VF : [[Guy Chapellier]])</small> : Wernick <small>(épisode 8)</small>
+* [[Ed Moran]] <small>(VF : [[Fabien Jacquelin]])</small> : Sergent Harris <small>(épisode 9)</small> 
+* [[Jason Manuel Olazabal]] <small>(VF : [[Julien Kramer]])</small> : Hector <small>(épisode 9)</small>
+* {{Lien|langue=de|Anthony Azizi}} <small>(VF : [[Xavier Fagnon]])</small> : Yusuf <small>(épisode 9)</small>
+* [[Kwoade Cross]] <small>(VF : Gabriel Bismuth-Bienaimé)</small> : [[Personnages de Person of Interest#Taylor Carter|Taylor Carter]] <small>(épisodes 9 et 19)</small>
+* [[Bridget Regan]] <small>(VF : Valérie Siclay)</small> : Wendy McNally <small>(épisode 10)</small> 
+* [[Michael Murphy (acteur)|Michael Murphy]] <small>(VF : [[Jean-Claude Sachot]])</small> : Sénateur Jim Hallen <small>(épisode 10)</small>
+* [[Jack Gwaltney]] <small>(VF : [[Antoine Nouel]])</small> : Davis Bannerman <small>(épisode 10)</small>
+* [[Melonie Diaz]] <small>(VF : [[Kelly Marot]])</small> : Paula Vasquez <small>(épisode 10)</small>
+* [[J. Bernard Calloway]] <small>(VF : [[Jean-Baptiste Anoumon]])</small> : Dayne <small>(épisode 10)</small>
+* [[Lucas Caleb Rooney]] <small>(VF : Sylvain Agaësse)</small> : Diski <small>(épisode 10)</small>
+* [[Selenis Leyva]] <small>(VF : [[Sophie Arthuys]])</small> : Hosking <small>(épisode 10)</small>
+* [[David Zayas]] <small>(VF : Enrique Carballido)</small> : Ernie Trask <small>(épisode 11)</small>
+* {{Lien|langue=en|fr=Cotter Smith}} <small>(VF : [[Pierre Dourlens]])</small> : [[Personnages de Person of Interest#Denton Weeks|Denton Weeks]] <small>(épisode 11)</small>
+* [[Michael Stahl-David]] <small>(VF : [[Stanislas Forlani]])</small> : [[Personnages de Person of Interest#Will Ingram|Will Ingram]] <small>(épisodes 12 et 14)</small>
+* [[April Lee Hernández]] <!--<small>(VF : [[]])</small> -->: Andrea Gutierrez <small>(épisode 12)</small>
+* [[Myk Watford]] <small>(VF : Emmanuel Gradi)</small> : Scott Powell <small>(épisode 13)</small>
+* [[Damian Young]] {{Doublage|VF=Michel Dodane}} : Pete Matheson <small>(épisode 13)</small>
+* [[Amy Hargreaves]] <!--{{Doublage|VF=}} -->: Leslie Powell <small>(épisode 13)</small>
+* [[Victor Slezak]] {{Doublage|VF=Frédéric Popovic|VF_lien=non}} : le conseiller Michael Delancey <small>(épisode 13)</small>
+* [[Dan Ziskie]] {{Doublage|VF=Pierre Laurent (acteur){{!}}Pierre Laurent}} : le sénateur Gene Atkins <small>(épisode 13)</small>
+* [[Astro (rappeur)|Astro]] <!--<small>(VF : [[]])</small> -->: Darren McGrady <small>(épisode 14)</small>
+* [[Sheldon Best]] <small>(VF : Namakan Koné)</small> : Trim <small>(épisode 14)</small>
+* [[Jonno Roberts]] <!--<small>(VF : [[]])</small> -->: Peter Arndt <small>(épisodes 15 et 21)</small>
+* {{Lien|langue=en|fr=Michael Aronov}} <!--<small>(VF : [[]])</small> -->: Michael Cahill / Daniel Tulley <small>(épisode 15)</small>
+* [[Reg E. Cathey]] <small>(VF : Philippe Dumond)</small> : Ian Davidson <small>(épisode 15)</small> 
+* [[Matt Lauria]] <small>(VF : Nathanel Alimi)</small> : Adam Saunders <small>(épisode 16)</small> 
+* [[Scott Cohen]] <small>(VF : [[Bernard Lanneau]])</small> : Lieutenant Doug Rasmussen <small>(épisode 16)</small> 
+* [[Austin Lysy]] <small>(VF : [[Benoît DuPac]])</small> : Victor <small>(épisode 16)</small> 
+* {{Lien|langue=en|fr=Leslie Silva}} <!--<small>(VF : [[]])</small> -->: Infirmière Mary Abbot <small>(épisode 17)</small>
+* [[Rhys Coiro]] <!--<small>(VF : [[]])</small> -->: Jordan Hester <small>(épisode 18)</small>
+* [[Seth Gilliam]] <!--<small>(VF : [[]])</small> -->: le lieutenant Desmond Franklin <small>(épisode 18)</small>
+* [[Christopher Denham]] <small>(VF : [[Vincent de Bouard]])</small> : Kyle Morrison <small>(épisode 18)</small> 
+* [[Lola Glaudini]] <!--<small>(VF : [[]])</small> -->: Lieutenant Sherri Lablanca <small>(épisode 19)</small>
+* [[Pablo Schreiber]] <small>(VF : [[Damien Boisseau]])</small> : Tommy Clay <small>(épisode 20)</small>
+* [[Dagmara Domińczyk]] <small>(VF : Lucienne DuPont)</small> : Sarah Jennings / Karen Garner <small>(épisode 21)</small>
+* [[Jay O. Sanders]] <small>(VF : [[Michel Bedetti]])</small> : [[Personnages de Person of Interest#Le conseiller spécial|le conseiller spécial]] <small>(épisode 22)</small>
+* [[Carrie Preston]] <small>(VF : Ninou Fratellini)</small> : [[Personnages de Person of Interest#Grace Hendricks|Grace Hendricks]] <small>(épisode 22)</small>
+* [[Jacob Pitts]] <small>(VF : Olivier Chauvel)</small> : Henry Peck <small>(épisode 22)</small>
+* [[Amy Acker]] <small>(VF : Laëtitia Lefebvre)</small> : Caroline Turing / [[Personnages de Person of Interest#Samantha « Sam » Groves alias « Root »|« Root »]] <small>(épisode 23)</small>
+}}
+
+== Production ==
+=== Développement ===
+Le {{date|9|février|2011}}, un [[Pilote (télévision)|pilote]] de la série a été commandé par la chaîne américaine CBS<ref>{{en}} [http://www.deadline.com/2011/02/cbs-picks-up-jonah-nolanj-j-abrams-pilot-person-of-interest-to-pilot/ « {{langue|en|CBS picks up Jonah Nolan/J.J. Abrams Pilot ''Person of Interest''}} »] sur ''Deadline.com'', consulté le 27 avril 2014</ref>.
+
+Le {{date|13|mai|2011}}, CBS a officiellement annoncé la commande de la série<ref>{{en}} [https://www.givememyremote.com/remote/2011/05/13/cbs-orders-person-of-interest-and-two-broke-girls/ « Commande de la série »] sur ''Givememyremote.com'', consulté le 24 septembre 2011</ref>. Initialement prévue pour treize épisodes<ref name="thefutoncritic"/>, le {{date|27|octobre|2011}}, CBS a commandé dix épisodes supplémentaires formant ainsi une saison complète de vingt-trois épisodes<ref name="thefutoncritic"/> diffusée les jeudis à {{heure|21}}.
+
+=== Casting ===
+[[Jim Caviezel]] ([[John Reese (personnage de fiction)|John Reese]]) se serait décidé à trouver un rôle dans une série d'action après avoir rencontré un acteur d'une autre série d'action, présentant des similitudes sur le plan du rythme, de l'action et de l'intensité avec ''Person of Interest'', [[Kiefer Sutherland]] ([[Jack Bauer]] dans ''[[24 heures chrono]]''). Bloqué en [[Angleterre]] à cause de l'[[éruption de l'Eyjafjöll en 2010]], il s'est retrouvé dans le même hôtel que Kiefer Sutherland et ce dernier lui a alors parlé de tous les aspects positifs de tourner dans une telle série. Cela a donné envie à Jim Caviezel, qui a alors contacté son agent afin qu'il lui trouve un rôle dans une série similaire, qui sera ''Person of Interest''<ref>[http://www.allocine.fr/article/dossiers/series/dossier-18592322/?page=9&tab=0 « J.J. Abrams, 15 ans de séries : de ''Felicity'' à ''Almost Human'', du culte et des flops… : '''''Person of Interest''''' »] sur ''[[AlloCiné]].fr'', article du 17 novembre 2013, mis en ligne le 18 novembre 2013</ref>.
+
+Les rôles principaux de cette saison ont été attribués dans cet ordre : [[Michael Emerson]]<ref>{{en}} [https://www.deadline.com/2011/02/lost-co-star-michael-emerson-reunites-with-j-j-abrams-in-cbs-pilot/ « ''Lost'' co-star Michael Emerson reunites with J.J. Abrams in CBS ''Pilot'' »] sur ''Deadline.com'', consulté le 16 février 2011, mis en ligne le 15 mai 2013</ref> (vu notamment dans ''[[Lost : Les Disparus]]''), [[Taraji P. Henson]]<ref>{{en}} [https://www.vulture.com/2011/03/jj_abrams_finds_a_female_lead.html « J.J. Abrams finds a female lead for his CBS ''Pilot'' »] sur ''Vulture.com'', consulté le 3 mars 2011, mis en ligne le 15 mai 2013</ref>, [[Jim Caviezel]]<ref>{{en}} [http://www.deadline.com/2011/03/jim-caviezel-to-star-in-jonah-nolanj-j-abrams-cbs-drama-pilot-person-of-interest « Jim Caviezel to star in Jonah Nolan/J.J. Abrams CBS drama ''Pilot'' '''''Person of Interest''''' »] sur ''Deadline.com'', consulté le 4 mars 2011, mis en ligne le 15 mai 2013</ref> (vu entre autres dans la mini-série ''[[Le Prisonnier (mini-série, 2009)|Le Prisonnier]]'') et [[Kevin Chapman (acteur)|Kevin Chapman]]<ref>{{en}} [https://www.deadline.com/2011/03/pan-am-hires-male-lead-smothered-gets-female-lead-and-more-pilot-castings/ « ''Pan Am'' hires male lead, ''Smothered'' gets female lead and more ''Pilot'' castings »] sur ''Deadline.com'', consulté le 8 mars 2011, mis en ligne le 15 mai 2013</ref>.
+
+L'actrice [[Carrie Preston]], la véritable femme de [[Michael Emerson]] (Harold Finch), a obtenu un rôle dans cette première saison pour y jouer [[Personnages de Person of Interest#Grace Hendricks|Grace Hendricks]], l'ex-compagne de Finch<ref>{{en}} [http://www.huffingtonpost.com/2013/01/30/person-of-interest-michael-emerson-carrie-preston_n_2584764.html « ''Person of Interest'': Michael Emerson, wife Carrie Preston talk TV love story »] sur ''Huffingtonpost.com'', article du 30 janvier 2013, mis en ligne le 24 novembre 2013</ref>.
+
+=== Diffusions ===
+Cette saison a été diffusée du jeudi {{date|22|septembre|2011|à la télévision}}<ref name="date debut us">{{en}} [http://tvbythenumbers.zap2it.com/2011/06/29/cbs-announces-fall-2011-premiere-dates/96883/ « CBS announces fall 2011 premiere dates »] sur ''Zap2It'', consulté le 10 septembre 2011</ref> au jeudi {{date|17|mai|2012|à la télévision}}<ref name="date=finale-us">{{en}} [http://www.thefutoncritic.com/news/2012/03/22/cbs-announces-season-finale-dates-for-the-2011-12-season-90100/20120322cbs02/ « CBS announces season finale dates for the 2011-12 season »], consulté le 22 mars 2012</ref> sur CBS, aux États-Unis ainsi qu'en simultané au Canada sur Citytv<ref>{{en}} [http://www.rogersmediatv.ca/pr_detail.php?id=412 « Citytv kick off the fall season with the hottest new and returning programs beginning september 19, 2011 »] sur ''Rogersmediatv.ca'', article du 8 septembre 2011, consulté et mis en ligne le 23 janvier 2013</ref>.
+
+La [[Liste de pays ayant le français pour langue officielle|diffusion francophone]] s'est déroulée ainsi :
+: En [[Belgique]], du {{date|28|août|2012|à la télévision}}<ref name="programmetv">[http://www.programme-tv.com/recherche-diffusions-serie/24/8/Person%2Bof%2BInterest.html « Diffusion sur La Une »] sur ''Programme-tv.com'', consulté le 9 août 2012</ref> au {{date|30|octobre|2012|à la télévision}}<ref name="programmetv"/> sur [[La Une]], chaîne du groupe de la [[RTBF]]<ref>[https://www.rtbf.be/tv/emission/detail_person-of-interest?id=1163 « ''Person of Interest'' diffusée sur la RTBF »] sur ''RTBF.be'', consulté le 15 décembre 2011</ref>, tous les mardis à {{heure|20|20}}, à raison de deux épisodes inédits par soirée ;
+: Au [[Québec]], du {{date|5|septembre|2012|à la télévision}}<ref name="vtele">[http://vtele.ca/emissions/personne-d-interet/episodes/saison-1/index.php?page=1& « Diffusion sur V »] sur ''Vtélé.ca'', consulté le 24 octobre 2013</ref> au {{date|20|mars|2013|à la télévision}}<ref name="vtele"/> sur le réseau [[V (réseau de télévision)|V]], tous les mercredis à {{heure|21}}, à raison d'un épisode inédit par soirée ;
+: En [[France]], du {{date|6|mars|2013|à la télévision}}<ref name="diff TF1">[http://www.programme-tv.com/recherche-diffusions-serie/1/11/Person%2Bof%2BInterest.html « Diffusion sur TF1 »] sur ''Programme-tv.com'', consulté le 4 janvier 2014</ref> au {{date|14|janvier|2014|à la télévision}}<ref name="diff TF1"/>{{,}}<ref name="deux derniers épisodes"/> sur [[TF1]], tous les mercredis à {{heure|21}}, à raison de trois épisodes inédits par soirée, hormis les deux derniers épisodes qui ont eux été diffusés le mardi, toujours à {{heure|21}}. À noter que TF1 a décidé de ne pas diffuser les deux derniers épisodes de la première saison comme le reste de cette dernière au [[printemps]] 2013, mais le {{date|14|janvier|2014|à la télévision}}, juste avant la diffusion de la deuxième saison<ref name="tf1-finale">[http://blogs.lexpress.fr/media/2013/04/23/person-of-interest-a-la-trappe-tf1-invente-la-serie-secable/ « ''Person of Interest'' à la trappe : TF1 invente la série sécable »] sur ''Lexpress.fr'', consulté le 23 avril 2013</ref> ;
+: En [[Suisse]], du {{date|30|juin|2013|à la télévision}}<ref name="suisse1">[https://www.programme-tv.net/programme/chaine/2013-06-30/programme-rts-un-147.html « Programme de RTS Un du dimanche 30 juin 2013 »] sur ''Programme-tv.net''. Mis en ligne le 30 juin 2013, consulté le 12 octobre 2013</ref> au {{date|15|septembre|2013|à la télévision}}<ref name="suisse2">[https://www.programme-tv.net/programme/chaine/2013-09-15/programme-rts-un-147.html « Programme de RTS Un du dimanche 15 septembre 2013 »] sur ''Programme-tv.net''. Mis en ligne le 15 septembre 2013, consulté le 12 octobre 2013</ref> sur [[RTS Un]], tous les dimanches à {{heure|21}}, à raison de deux épisodes inédits par soirée.
+
+== Liste des épisodes ==
+=== Épisode 1 : ''La Machine'' ===
+{{Saison de série télévisée/Épisode
+ | autre titre        = 
+ | titre original     = {{langue|en|Pilot}}
+ | traduction titre   = 
+ | numéro             = 1 (1-01)
+ | code de production = 296807
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|22|septembre|2011|à la télévision}} sur [[Columbia Broadcasting System|CBS]]<ref name="date debut us"/> / [[Citytv]]
+* {{Belgique}} : {{date|28|août|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/> 
+* {{Québec}} : {{date|5|septembre|2012|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|6|mars|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|30|juin|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un">[http://www.programme-tv.com/recherche-diffusions-serie/967/12/Person%2Bof%2BInterest.html « Diffusion sur RTS Un »] sur ''Programme-tv.com''</ref>
+ | scénariste         = [[Jonathan Nolan]]
+ | réalisateur        = [[David Semel]] 
+ | audience           = 
+* {{Audience|États-Unis|13.33|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2011/09/23/thursday-finals-big-bang-theory-the-x-factor-parks-recreation-and-whitney-adjusted-up/104707/ « Thursday finals: ''The Big Bang Theory'', ''The X Factor'', ''Parks and Recreation'' and ''Whitney'' adjusted up »] sur ''Zap2It.com'', consulté le 24 septembre 2011</ref> <small>(première diffusion)</small>
+* {{audience|Canada|961|m}}<ref name="ep1et2">{{Lien archive|langue=en|horodatage archive=20120326030348|url=http://www.toronto.com/blog/post/700255--the-brioux-report-big-bang-remains-no-1-city-hits-high-with-terra-nova-michael-playboy-club-down-and-out|titre=The Brioux Report: ''Big Bang'' remains n° 1; City hits hight with ''Tera Nova''; ''Michael'', ''Playboy Club'' down and out|site=Toronto.com|date=4 octobre 2011}}</ref> <small>(première diffusion)</small>
+* {{Audience|Belgique|233.2|m}}<ref name="audiencebelge-28/08/2012">[http://www.tuner.be/2012/08/audiences-mardi-28-aout-2012/ « Audience belge des épisodes 1 à 3 »] {{Lien archive|url=http://www.tuner.be/2012/08/audiences-mardi-28-aout-2012/ |horodatage archive=20121028174103 |titre=Copie archivée }} sur ''Tuner.be'', article du 30 août 2012, mis en ligne le 20 octobre 2013</ref> <small>(première diffusion)</small>
+* {{Audience|France|7.17|M}}<ref name="ép.1à3">{{Lien web|url=https://www.toutelatele.com/person-of-interest-plus-de-7-millions-de-curieux-pour-le-lancement-47595|titre=« ''Person of Interest'' : plus de 7 millions de curieux pour le lancement »|site=Toutelatele.com|consulté le=7 mars 2013}}</ref> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = John Reese, un ancien agent de la CIA et soldat dans les Forces Spéciales qui est devenu maintenant un sans-abri et sombre dans l'alcoolisme, se bagarre contre des jeunes délinquants qui essayent de lui voler sa bouteille d'alcool. Il est emmené au poste de police, mais il est libéré avant que le lieutenant Joss Carter ne l'interroge sur ses liens avec plusieurs meurtres. Reese est recruté par Harold Finch, un millionnaire créateur d'un logiciel nommé « la Machine ». Après les attaques du 11 septembre, Finch a développé le logiciel qui est capable de prédire de nouvelles attaques en s'appuyant sur de nombreuses données. La Machine peut aussi prédire les crimes ordinaires et donne les numéros de sécurité sociale des personnes qui y seront impliquées, mais le gouvernement a décidé de ne rien faire. Finch demande à Reese de travailler pour lui, pour aider ces personnes en danger. Reese accepte l'offre de Finch, et les deux doivent alors aider Diane Hansen, une assistante qui travaille au bureau du procureur. Reese l'espionne pour découvrir dans quoi elle est impliquée mais découvre qu'elle n'est pas la victime, mais une criminelle qui dirige un groupe de policiers corrompus et prépare un meurtre. Reese fait chanter Lionel Fusco, l'un des policiers corrompus et devient maintenant sa source d'informations au sein du [[New York City Police Department|NYPD]].
+ | invités            = 
+* [[James Hanlon]] ([[Personnages de Person of Interest#James Stills|le lieutenant Stills]])
+* [[Natalie Zea]] (Diane Hansen)
+* [[Chris Chalk]] (Lawrence Pope)
+* [[Brian d'Arcy James]] (James Wheeler)
+* [[William Sadler]] (Seamus O'Mara)
+* [[Michael Drayer]] (Anton O'Mara)
+* [[Jermaine Crawford]] (Michael Pope)
+* [[Leon Addison Brown]] (Charles Robinson)
+* [[Louis Vanaria]] (Louis Azarello)
+* [[Andrew Stewart Jones]] (Doyle)
+* [[Wolfgang Scheitinger]] (Henry Wheeler)
+* [[Charlie Moss]] (le juge C. Andrew Smith)
+* [[Gregory Lay]] (le policier)
+* [[Kristine Johnson]] (la journaliste)
+* [[Alfredo Narciso]] (l'aide informatique)
+* [[Bruce MacVittie]] (l'avocat de la défense)
+* [[Kevin Murphy (acteur)|Kevin Murphy]] (l'ami d'Anton O'Mara)
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Diane Hansen (<span style="color:red">criminelle</span>)
+ | commentaire        =
+* Une version de l'épisode contenant des scènes coupées au montage lors de la diffusion originale est présente sur les [[DVD]] de la saison 1.
+* Cet épisode a obtenu la note la plus haute depuis 15 ans attribuée à une série lors des projections test des épisodes pilotes<ref>{{en}} [http://www.fastcompany.com/1781182/person-interest-creator-jonathan-nolan-isnt-paranoid-or-he « ''Person of Interest'' creator Jonathan Nolan isn't paranoid — or is he ? »] sur ''Fastcompany.com'', consulté le 8 août 2014</ref>.
+* [[Jonathan Nolan]], créateur de la série, a lui-même écrit le scénario de l'épisode.
+}}
+
+=== Épisode 2 : ''Besoin de personne'' ===
+{{Saison de série télévisée/Épisode
+ | autre titre        = 
+ | titre original     = {{langue|en|Ghosts}}
+ | traduction titre   = Fantômes
+ | numéro             = 2 (1-02)
+ | code de production = 2J6202
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|29|septembre|2011|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|28|août|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/> 
+* {{Québec}} : {{date|12|septembre|2012|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|6|mars|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|30|juin|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | scénariste         = [[Greg Plageman]] et [[Jonathan Nolan]]
+ | réalisateur        = [[Richard J. Lewis]]
+ | audience           = 
+* {{audience|États-Unis|12.51|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2011/09/29/thursday-final-ratings-x-factor-the-big-bang-theory-greys-anatomy-the-office-the-secret-circle-mentalist-adjusted-up/105546/ « Thursday final ratings: ''X Factor'', ''The Big Bang Theory'', ''Grey's Anatomy'', ''The Office'', ''The Secret Circle'' and ''Mentalist'' adjusted up »] sur ''Zap2It.com'', consulté le 29 septembre 2011</ref> <small>(première diffusion)</small>
+* {{audience|Canada|886|m}}<ref name="ep1et2"/> <small>(première diffusion)</small>
+* {{audience|Belgique|211.1|m}}<ref name="audiencebelge-28/08/2012"/> <small>(première diffusion)</small>
+* {{Audience|France|6.48|M}}<ref name="ép.1à3"/> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = John Reese vient de sauver un homme appelé Bill d'une tentative d'assassinat. La Machine a sorti le numéro de Teresa Whitaker, une jeune fille présumée morte avec le reste de sa famille des années auparavant. Reese découvre que le meurtre a été maquillé en meurtre-suicide. Teresa a été épargnée et se cache mais un tueur la recherche. Le lieutenant Carter commence son enquête sur Reese et essaye d'accéder à son dossier en utilisant ses empreintes, mais elle découvre qu'il a été supprimé.
+ | invités            = 
+* [[Ritchie Coster]] (IRS)
+* [[Molly Price]] (Elizabeth Whitaker)
+* [[Valentina de Angelis]] (Theresa Whitaker)
+* [[Danny Mastrogiorgio]] (Derek Whitaker)
+* [[Remy Auberjonois]] (Jimmy Calhoun)
+* [[Randall Newsome]] (Alderman)
+* [[Michael Medeiros]] (Solnick)
+* [[Conor Romero]] (Deacon Page)
+* {{lien|Leigh Zimmerman}} (Sasha)
+* [[Fred Aresenault]] (Winston)
+* [[John Hillner]] (Bill)
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Theresa Whitaker (<span style="color:green">victime</span>)
+* Bill (<span style="color:green">victime</span>)
+ | commentaire        =
+}}
+
+=== Épisode 3 : ''Braquages'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|en|Mission Creep}}
+ | traduction titre   = Glissement/changement d'orientation de la mission
+ | numéro             = 3 (1-03)
+ | code de production = 2J6203
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|6|octobre|2011|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|28|août|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/> 
+* {{Québec}} : {{date|19|septembre|2012|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|6|mars|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|7|juillet|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | scénariste         = [[Patrick Harbinson]]
+ | réalisateur        = [[Steven DePaul]]
+ | audience           = 
+* {{audience|États-Unis|11.57|M}}<ref name="Pba">{{en}} [http://tvbythenumbers.zap2it.com/2011/10/07/thursday-final-ratings-x-factor-the-big-bang-theory-greys-anatomy-the-office-person-of-interest-parks-private-practice-down/106528/ « Thursday final ratings: ''X Factor'', ''The Big Bang Theory'', ''Grey's Anatomy'', ''The Office'', '''''Person of Interest''''', ''Parks and Recreation'' adjusted up; ''Private Practice'' down »] sur ''Zap2It.com'', consulté le 7 octobre 2011</ref> <small>(première diffusion)</small>
+* {{audience|Canada|706|m}}<ref>{{Lien archive|langue=en|horodatage archive=20120429224151|url=http://www.toronto.com/blog/remotecontrol?&PageNumber=4|titre=The Brioux Report: ''Don Cherry'' helps Hockey Night in Canada to a Top 3 finish behind only ''Big Bang'' and ''House''|site=Toronto.com|date=12 octobre 2011}}</ref> <small>(première diffusion)</small>
+* {{audience|Belgique|181.9|m}}<ref name="audiencebelge-28/08/2012"/> <small>(première diffusion)</small>
+* {{Audience|France|5.13|M}}<ref name="ép.1à3"/> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = Reese et Finch doivent aider Joey Durban, un ancien soldat revenu d'Afghanistan. Joey rejoint un gang de braqueurs de banques composé d'anciens soldats. Reese infiltre le gang. Ils volent un dossier nommé « Elias, M. » dans un dépôt du NYPD. Leur chef, Latimer, veut éliminer tous ses complices. Reese sauve Joey et l'incite à fuir. Latimer remet le dossier à son client, mais est lui-même liquidé.
+ | invités            = 
+* [[James Carpinello]] (Joey Durban)
+* [[Keith Nobbs]] (Straub)
+* [[Vincent Laresca]] (le lieutenant Molina)
+* [[Lili Mirojnick]] (Pia Moresco)
+* [[Elizabeth Masucci]] (Stacey Miles)
+* [[Ruben Santiago-Hudson]] (Sam Latimer)
+* [[Akintola Jiboyewa]] (Teddy Dalloway)
+* [[Rey Lucas]] (Willis)
+* [[Rick Zahn]] (l'officier de police / Clerk)
+* [[Jose Ramon Rosario]] (le policier)
+* [[Charles Borland]] (le boursier de Wall-Street {{numéro|1}})
+* [[Gregory Jones]] (le boursier de Wall-Street {{numéro|2}})
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Joey Durban (<span style="color:green">victime</span>)
+ | commentaire        =
+* À cause de cet épisode, la série signe sa plus basse audience pour la saison 1, aux États-Unis<ref name="Pba"/>.
+* À noter que [[James Carpinello]], qui incarne Joey Durban, est marié à l'actrice [[Amy Acker]], qui incarnera un rôle important dans la série : celui de [[Personnages de Person of Interest#Samantha « Sam » Groves alias « Root »|Root]] .
+}}
+
+=== Épisode 4 : ''Soulager la souffrance'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|la|Cura te Ipsum}}
+ | traduction titre   = Guéris-toi toi même
+ | numéro             = 4 (1-04)
+ | code de production = 2J6204
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|13|octobre|2011|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|4|septembre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/> 
+* {{Québec}} : {{date|26|septembre|2012|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|13|mars|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|7|juillet|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | scénariste         = [[Denise Thé]]
+ | réalisateur        = [[Charles Beeson]]
+ | audience           = 
+* {{audience|États-Unis|12.04|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2011/10/14/thursday-final-ratings-big-bang-theory-greys-anatomy-office-person-of-interest-x-factor-adjusted-up-private-practice-adjusted-down/107299/ « Thursday final ratings: ''The Big Bang Theory'', ''Grey's Anatomy'', ''The Office'', '''''Person of Interest''''', ''X Factor'' adjusted up; ''Private Practice'' adjusted down »] sur ''Zap2It.com'', consulté le 14 octobre 2011</ref> <small>(première diffusion)</small>
+* {{audience|Canada|851|m}}<ref>{{Lien archive|langue=en|horodatage archive=20120424053225|url=http://www.toronto.com/blog/remotecontrol?&PageNumber=3|titre=The Brioux Report: Where have all the CBC viewers gone this season?|site=Toronto.com|date=19 octobre 2011}}</ref> <small>(première diffusion)</small>
+* {{audience|Belgique|213.9|m}}<ref name="audiencebelge-4/09/2012">[http://www.tuner.be/2012/09/audiences-mardi-4-septembre-2012/ « Audience belge des épisodes 4 et 5 »] sur ''Tuner.be'', article du 7 septembre 2012, mis en ligne le 20 octobre 2013</ref> <small>(première diffusion)</small>
+* {{Audience|France|7.23|M}}<ref name="ép.4-5et8">{{Lien web|url=https://www.toutelatele.com/person-of-interest-une-saison-1-en-legere-hausse-sur-tf1-47787|titre=« ''Person of Interest'' : une saison 1 qui se stabilise sur TF1 »|site=Toutelatele.com|consulté le=14 mars 2013}}</ref> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = Reese surveille le {{Dr}} Megan Tillman qui, selon la Machine, sera impliquée dans un crime. Lui et Finch croient qu'elle est la cible d'Andrew Benton, accusé dans le passé de persécution, de harcèlement, et d'agressions sexuelles mais n'a jamais été inculpé. Ils découvrent après que c'est Tillman qui le traque et a planifié un plan pour l'assassiner ; l'une des victimes de Benton était la sœur de Tillman et s'est suicidée juste après l'agression. Reese attaque un groupe de dealers qui ont menacé Fusco et vole leurs drogues pour piéger Benton avant que Tillman ne l'atteigne. Après avoir visionné l'enregistrement du braquage de dépôt, Carter découvre que Finch est probablement lié à Reese. Pour saboter l'enquête de Carter, Reese réussit à faire chanter un capitaine de police pour faire transférer Fusco au poste de police où elle travaille.
+ | invités            = 
+* [[Sean McCarthy]] (Lee Fusco)
+* [[Linda Cardellini]] ({{Dr}} Megan Tillman)
+* [[Adam Rothenberg]] (Andrew Benton)
+* [[Manny Perez]] (Diaz)
+* [[Kristen Bush]] (Vicky)
+* [[Almeria Campbell]] (l'infirmière)
+* [[Brendan Titley]] (l'interne)
+* [[Kim Sykes]] (le thérapeute)
+* [[Kevin Henderson]] (le voyou)
+* [[Philip Hernandez]] (l'homme du cartel)
+* [[Jorge Cordova]] (l'officier de police)
+* [[Laura Woyasz]] (la tête rousse)
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* {{Dr}} Megan Tillman (<span style="color:red">criminelle</span>)
+ | commentaire        =
+* La locution latine complète dont le titre original en est tiré est [[wikt:medice, cura te ipsum|medice, cura te ipsum]]; ce qui signifie « Exige de toi-même ce que tu exiges des autres ». 
+}}
+
+=== Épisode 5 : ''Le Dernier Jugement'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|en|Judgement}}<ref>{{lien web|url=https://www.imdb.com/title/tt2043518/|titre=« ''Person of Interest'': Saison 1, épisode 5 : ''Judgement'' »|site=[[Internet Movie Database|IMDb]]|consulté le=7 décembre 2012}}</ref>{{,}}<ref>{{de}} {{lien web|url=http://www.fernsehserien.de/person-of-interest/episodenguide/staffel-1/15294|titre=« Episodenguide, ''Person of Interest'', kostenlose Info bei neuen TV-Terminen und DVDs: »|site=Fernsehserien.de|consulté le=7 décembre 2012}}</ref>{{,}}<ref>{{ja}} {{lien web|url=http://axn.co.jp/program/person_of_interest/ep/ep01_005.html|titre=« ''Person of Interest'' 犯罪予知ユニット / エピソード Episode / 第5話「判決」/ ''Judgement'' »|site=[[AXN (Europe)|AXN Japan]]|consulté le=7 décembre 2012}}</ref>{{,}}<ref>{{nl}} {{lien web|url=https://www.mijnserie.nl/person_of_interest/afleveringen/|titre=« Afleveringen ''Person of Interest'' / Seizoen 1, Aflevering 5: ''Judgement'' »|site=[[:nl:MijnSerie.nl|MijnSerie.nl]]|consulté le=7 décembre 2012}}</ref>{{,}}<ref>{{pl}} {{lien web|url=http://www.filmweb.pl/serial/Impersonalni-2011-618075/episodes#sezon1|titre=« ''Wybrani'' (2011) serial TV / sezon 1 / odcinek 5, 20 października 2011 (USA), 10 listopada 2011 (Polska), ''Judgement'' »|site=[[:pl:filmweb.pl|Filmweb.pl]]|consulté le=7 décembre 2012}}</ref>
+ | traduction titre   = Jugement
+ | numéro             = 5 (1-05)
+ | code de production = 2J6205
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|20|octobre|2011|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|4|septembre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/> 
+* {{Québec}} : {{date|3|octobre|2012|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|13|mars|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|14|juillet|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | scénariste         = [[David Slack]]
+ | réalisateur        = [[Colin Bucksey]]
+ | audience           = 
+* {{audience|États-Unis|12.42|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2011/10/21/thursday-final-ratings-world-series-big-bang-greys-vampire-diaries-adjusted-up-rules-private-practice-adjusted-down/108043/ « Thursday final ratings: World Series plus ''The Big Bang Theory'', ''Grey's Anatomy'', ''Vampire Diaries'' adjusted up; ''Rules'', ''Private Practice'' adjusted up »] sur ''Zap2It.com'', consulté le 21 octobre 2011</ref> <small>(première diffusion)</small>
+* {{audience|Canada|698|m}}<ref>{{Lien archive|langue=en|horodatage archive=20120615095049|url=http://www.toronto.com/blog/post/702248--the-brioux-report-ctv-wins-again-with-the-big-bang-theory-world-series-grounds-out|titre=The Brioux Report: CTV wins again with ''The Big Bang Theory''; ''World Series'' grounds out|site=Toronto.com|date=25 octobre 2011}}</ref> <small>(première diffusion)</small>
+* {{audience|Belgique|183.4|m}}<ref name="audiencebelge-4/09/2012"/> <small>(première diffusion)</small>
+* {{Audience|France|6.36|M}}<ref name="ép.4-5et8"/> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = Un gang polonais connu sous le nom SP-9 enlève le fils de Samuel Gates, un juge qui mène une lutte personnelle contre le crime. Pour la libération de son fils, les ravisseurs ont demandé qu'il fasse en sorte qu'une banquière, accusée de délit de fuite, sorte libre. Finch découvre qu'elle les aide pour blanchir leur argent. Reese, avec l'aide de Fusco qui lui analyse des preuves de la scène de crime, essaye de trouver l'endroit où se cachent les ravisseurs.
+ | invités            = 
+* [[David Costabile]] (le juge Samuel Gates)
+* [[Michael Cerveris]] (Jarek Koska)
+* [[Zabryna Guevara]] (Monica Ramirez)
+* [[Bill Tangradi]] (Leon Josef Turski)
+* [[Pawel Szajda]] (Drost)
+* [[Meredith Patterson]] (Angela Markham)
+* [[Seamus Davey-Fitzpatrick]] (Samuel Gates, Jr.)
+* [[Allan Louis]] (le lieutenant Olson)
+* [[Adriana Gaviria]] (Christina Rojas)
+* [[Sebastian Arcelus]] (Matthews)
+* [[Mike Houston]] (l'officier Fordes)
+* [[Paul Molnar]] (le policier)
+* [[Ash Christian]] (le technicien)
+* [[Robin Lemon]] (le contremaître)
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* le juge Samuel Gates (<span style="color:green">victime</span>)
+ | commentaire        =
+}}
+
+=== Épisode 6 : ''La Négociatrice'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|en|The Fix}}
+ | traduction titre   = La réparatrice
+ | numéro             = 6 (1-06)
+ | code de production = 2J6206
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|27|octobre|2011|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|11|septembre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/> 
+* {{Québec}} : {{date|10|octobre|2012|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|20|mars|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|14|juillet|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | réalisateur        = [[Dennis Smith]]
+ | scénariste         = [[Nic Van Zeebroeck]] et [[Michael Sopczynski]]
+ | audience           = 
+* {{audience|États-Unis|11.62|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2011/10/28/thursday-final-ratings-world-series-game-6-finals-big-bang-vampire-diaries-office-person-adjusted-up-rules-secret-circle-whitney-prime-suspect-adjusted-down/108807/ « Thursday final ratings: World Series Game 6 finals plus ''The Big Bang Theory'', ''Vampire Diaries'', ''The Office'', '''''Person of Interest''''' adjusted up; ''Rules'', ''The Secret Circle'', ''Whitney'', ''Prime Suspect'' adjusted down »] sur ''Zap2It.com'', consulté le 28 octobre 2011</ref> <small>(première diffusion)</small>
+* {{audience|Canada|679|m}}<ref>{{Lien archive|langue=en|horodatage archive=20120104071743|url=http://www.toronto.com/blog/post/702938--the-brioux-report-big-bang-still-rules-but-rob-ford-gets-his-22-minutes-of-fame|titre=The Brioux Report: ''Big Bang'' still rules, but Rob Ford gets his ''22 Minutes'' of fame|site=Toronto.com|date=2 novembre 2011}}</ref> <small>(première diffusion)</small>
+* {{audience|Belgique|267.6|m}}<ref name="audiencebelge-11/09/2012">[http://www.tuner.be/2012/09/audiences-mardi-11-septembre-2012/ « Audience belge des épisodes 6 et 7 »] sur ''Tuner.be'', article du 11 septembre 2012, mis en ligne le 20 octobre 2013</ref> <small>(première diffusion)</small>
+* {{Audience|France|7.31|M}}<ref name="ép.6-7et9">{{Lien web|url=https://www.toutelatele.com/la-saison-1-de-person-of-interest-reste-au-dessus-des-7-millions-47976|titre=« La saison 1 de ''Person of Interest'' reste au-dessus des 7 millions »|site=Toutelatele.com|consulté le=21 mars 2013}}</ref> <small>(première diffusion)</small>
+ | invités            = 
+* [[Tim Guinee]] (Mark Lawson)
+* [[Matt Servitto]] (Samuel Douglas)
+* [[Brian Murray]] (Robert Keller)
+* [[Adam LeFevre]] (Anthony Talbott)
+* [[Jeff Wincott]] (Allan Gilmore)
+* [[Dan Hedaya]] (Bernie Sullivan)
+* [[Samuel Smith (acteur)|Samuel Smith]] (Slip)
+* [[Brandhyze Stanley]] (Brigitte)
+* [[Anna Koonin]] (Dana Miller)
+* [[Timothy Adams]] (l'homme à la casquette de baseball)
+| synopsis           = 
+ | résumé             = Reese doit aider Zoe Morgan, une fixeuse professionnelle, et pour cela il devient son chauffeur. Reese la sauve des hommes d'un dirigeant d'une grande compagnie pharmaceutique qui étaient sur le point de l'assassiner après lui avoir pris un enregistrement qu’ils l’avaient chargée de récupérer. Finch découvre que l'affaire est liée à celle de Dana Miller. Avant qu'il ne rencontre Reese, la Machine avait déjà sorti son numéro, mais Finch n'avait pas pu la sauver. Pendant ce temps, Carter enquête sur une affaire de meurtre dont l'arme du crime est celle utilisée dans l'affaire de « Elias, M. ».
+ | nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Zoe Morgan (<span style="color:green">victime</span>)
+ | commentaire        =
+}}
+
+=== Épisode 7 : ''Protection de témoin'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|en|Witness}}
+ | traduction titre   = Témoin
+ | numéro             = 7 (1-07)
+ | code de production = 2J6207
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|3|novembre|2011|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|11|septembre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/> 
+* {{Québec}} : {{date|17|octobre|2012|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|20|mars|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|21|juillet|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | scénariste         = [[Amanda Segel]]
+ | réalisateur        = [[Frederick E. O. Toye]]
+ | audience           = 
+* {{Audience|États-Unis|11.76|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2011/11/04/thursday-final-ratings-big-bang-theory-the-x-factor-parks-recreation-the-office-vampire-diaries-greys-anatomy-adjusted-up/109650/ « Thursday final ratings: ''The Big Bang Theory'', ''The X Factor'', ''Parks and Recreation'', ''The Office'', ''Vampire Diaries'', ''Grey's Anatomy'' adjusted up »] sur ''Zap2It.com'', consulté le 4 novembre 2011</ref> <small>(première diffusion)</small>
+* {{audience|Canada|636|m}}<ref>{{Lien archive|langue=en|horodatage archive=20120423130158|url=http://www.toronto.com/blog/post/703782--the-brioux-report-bang-still-big-x-factor-no-longer-a-factor-in-canadian-top-10|titre=The Brioux Report: ''Bang'' still big, ''X Factor'' no longer a factor in Canadian Top 10|site=Toronto.com|date=9 novembre 2011}}</ref> <small>(première diffusion)</small>
+* {{Audience|Belgique|207.5|m}}<ref name="audiencebelge-11/09/2012"/> <small>(première diffusion)</small>
+* {{Audience|France|6.60|M}}<ref name="ép.6-7et9"/> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = Reese doit protéger Charlie Burton, un professeur d'histoire qui a été témoin dans un meurtre commis par la mafia russe. Reese et Burton s'enfuient et se rendent dans un territoire contrôlé par la mafia bulgare et Reese perd le contact avec Finch. Pendant ce temps, Carter cherche elle aussi Burton pour le protéger. Reese réussit à sauver Charlie, malheureusement, il s'avère que Charlie Burton est en réalité Carl Elias et avertit Reese de rester en dehors de son chemin. Reese se sent coupable d'avoir sauvé la vie d'un criminel.
+ | invités            = 
+* [[Mike McGlone]] ([[Personnages de Person of Interest#Bill Szymanski et Kane|le lieutenant Bill Szymanski]])
+* [[Enver Gjokaj]] (Laszlo Yogorov)
+* [[Olek Krupa]] (Ivan Yogorov)
+* [[Morgan Spector]] ([[Personnages de Person of Interest#Peter Yogorov|Peter Yogorov]])
+* [[Saundra Santiago]] (Patti D'Agostino)
+* [[Al Calderon]] (Will)
+* [[Gene Gillette]] (Joseph)
+* [[Steven Boyer]] (le chef des dealers)
+* [[Laurence Blum]] (le dealer maigre)
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Carl Elias alias « Charlie Burton » (<span style="color:green">victime</span>)
+ | commentaire        =
+* On peut noter un clin d’œil au film ''[[La Vengeance de Monte Cristo]]'' sorti en 2002 dont [[Jim Caviezel]] interprété le rôle principal quand un personnage lit l'œuvre du même nom.
+* La musique de fin est de Nina Simone - Power. 
+}}
+
+=== Épisode 8 : ''Passage à l'ouest'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|en|Foe}}
+ | traduction titre   = Ennemi
+ | numéro             = 8 (1-08)
+ | code de production = 2J6208
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|17|novembre|2011|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|18|septembre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/> 
+* {{Québec}} : {{date|24|octobre|2012|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|13|mars|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|21|juillet|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | scénariste         = [[Sean Hennen]]
+ | réalisateur        = [[Milan Cheylov]]
+ | audience           = 
+* {{Audience|États-Unis|11.59|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2011/11/19/thursday-final-ratings-x-factor-big-bang-theory-private-practice-adjusted-up-bones-adjusted-down-beneath-the-blue-evaporates/111138/ « Thursday final ratings: ''X Factor'', ''The Big Bang Theory'', ''Private Practice'' adjusted up; ''Bones'' adjusted down; ''Beneath The Blue'' Evaporates »] sur ''Zap2It.com'', consulté le 19 novembre 2011</ref> <small>(première diffusion)</small>
+* {{Audience|Belgique|271.9|m}}<ref name="audiencebelge-18/09/2012">[http://www.tuner.be/2012/09/audiences-mardi-18-septembre-2012/ « Audience belge des épisodes 8 et 9 du 18 septembre 2012 »] sur ''Tuner.be'', consulté le 19 octobre 2013</ref> <small>(première diffusion)</small>
+* {{Audience|France|5.01|M}}<ref name="ép.4-5et8"/> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = Reese et Finch traquent Ulrich Kohl, un ancien agent de la [[Stasi]]. Kohl, qui a été emprisonné pendant vingt-quatre ans par le gouvernement allemand, s'est échappé et cherche à tuer ses anciens compagnons Hauffe, Wernick et Steiller, qui l'ont vendu aux gouvernements américain et allemand en échange de nouvelles vies à New York. Kohl croit qu'ils sont responsables du meurtre de sa femme Anja, mais il apprend qu'elle est toujours en vie et a une fille. On apprend aussi que Reese était lui aussi un espion et que ''John Reese'' est un alias qui lui a été donné par Kara Stanton.
+ | invités            = 
+* [[Alan Dale]] (Ulrich Kohl)
+* [[Laila Robins]] (Anja Kohl)
+* [[Larry Pine]] (Wernick)
+* [[Austin Pendleton]] (Pilcher)
+* [[Aubrey Dollar]] (Marie Kohl)
+* [[Sherman Howard]] (Steiller)
+* [[Lee Aaron Rosen]] (Heinlein)
+* [[Kent Broadhurst]] (Heinrich Hauffe)
+* [[Jonathan Fried]] (la liaison)
+* [[Matt McGorry]] (l'ambulancier)
+* [[Bradley Dean]] (le contact {{numéro|1}})
+* [[Christopher Durham]] (le contact {{numéro|2}})
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Ulrich Kolh (<span style="color:red">criminel</span>)
+ | commentaire        =
+}}
+
+=== Épisode 9 : ''Il faut sauver Carter'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|en|Get Carter}}
+ | traduction titre   = Trouver Carter
+ | numéro             = 9 (1-09)
+ | code de production = 2J6209
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|8|décembre|2011|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|18|septembre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/> 
+* {{Québec}} : {{date|31|octobre|2012|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|20|mars|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|28|juillet|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | scénariste         = [[Greg Plageman]] et [[Denise Thé]]
+ | réalisateur        = [[Alex Zakrzewski]]
+ | audience           = 
+* {{Audience|États-Unis|12.66|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2011/12/09/thursday-final-ratings-no-adjustment-for-community-bones-or-any-thursday-original-2/113274/ « Thursday final ratings: ''Parks and Recreation'' adjusted up; ''The Big Bang Theory'', ''Rules'', '''''Person of Interest''''', ''Mentalist'', ''X Factor'', ''Bones'' adjusted down »] sur ''Zap2It.com'', consulté le 9 décembre 2011</ref> <small>(première diffusion)</small>
+* {{audience|Canada|702|m}}<ref>{{Lien archive|langue=en|horodatage archive=20120615063649|url=http://www.toronto.com/blog/post/707428--the-brioux-report-how-the-grinch-stole-michael-tuesdays-thursdays|titre=The Brioux Report: How the ''Grinch'' stole ''Michael'': Tuesdays & Thursdays|site=Toronto.com|date=14 décembre 2011}}</ref> <small>(première diffusion)</small>
+* {{Audience|Belgique|231.1|m}}<ref name="audiencebelge-18/09/2012"/> <small>(première diffusion)</small>
+* {{Audience|France|5.13|M}}<ref name="ép.6-7et9"/> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = Reese doit protéger le lieutenant Carter qui est devenu la cible de Carl Elias. Cette affaire est compliquée pour Reese puisqu'il ne peut pas approcher Carter. Cette dernière enquête sur le meurtre d'un adolescent et tente de protéger une femme de son mari violent. Reese réussit à sauver la vie de la policière alors qu'elle allait se faire tuer par son indic sur l'ordre d'Elias.
+ | invités            = 
+* [[Kwoade Cross]] ([[Personnages de Person of Interest#Taylor Carter|Taylor Carter]])
+* [[Jason Manuel Olazabal]] (Hector Alvarez)
+* {{Lien|langue=de|Anthony Azizi}} (Yusuf)
+* [[Francois Battiste]] (Nashus « Pince de crabe » Drake)
+* [[Brian Avers]] (Daniels)
+* [[Charles Flint Beverage]] (Edward « Eddie » Kovach)
+* {{lien|Jennifer Laura Thompson}} ({{Mme}} Kovach)
+* [[Victor Cruz (acteur)|Victor Cruz]] ({{M.}} Castillo)
+* [[Ed Moran]] (le sergent Harris) 
+* [[Gregory Lay]] (l'officier Valentino)
+* [[Danny Henriquez]] (Leonard)
+* [[Arianna Hoeppner]] (Monica)
+* [[Maureen Sebastian]] (Mei Li)
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Joss Carter (<span style="color:green">victime</span>)
+ | commentaire        =
+* Le titre original peut faire référence au film ''[[La Loi du milieu]]'', sorti en [[1971 au cinéma|1971]].
+}}
+
+=== Épisode 10 : ''Quarté perdant'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|en|Number Crunch}}
+ | traduction titre   = Calcul du nombre
+ | numéro             = 10 (1-10)
+ | code de production = 2J6210
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|15|décembre|2011|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|25|septembre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/> 
+* {{Québec}} : {{date|7|novembre|2012|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|27|mars|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|28|juillet|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | scénariste         = [[Patrick Harbinson]]
+ | réalisateur        = [[Jeffrey Hunt]]
+ | audience           = 
+* {{Audience|États-Unis|12.93|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2011/12/16/thursday-final-ratings-the-x-factor-prime-suspect-adjusted-up/114028/ « Thursday final ratings: ''The X Factor'', ''Prime Suspect'' adjusted up »] sur ''Zap2It.com'', consulté le 16 décembre 2011</ref> <small>(première diffusion)</small>
+* {{audience|Canada|681|m}}<ref>{{Lien archive|langue=en|horodatage archive=20120125083506|url=http://www.toronto.com/blog/post/708076--the-brioux-report-the-tribe-has-spoken-as-hockey-tops-survivor-finale-as-week-s-top-show|titre=The Brioux Report: the tribe has spoken as hockey tops ''Survivor'' finale as week's top show|site=Toronto.com|date=21 décembre 2011}}</ref> <small>(première diffusion)</small>
+* {{Audience|Belgique|237.5|m}}<ref name="audiencebelge-25/09/2012">[http://www.tuner.be/2012/09/audiences-mardi-25-septembre-2012/ « Audience belge des épisodes 10 et 11 »] sur ''Tuner.be'', consulté le 19 octobre 2013</ref> <small>(première diffusion)</small>
+* {{Audience|France|7.11|M}}<ref name="ép.10à12">{{Lien web|url=https://www.toutelatele.com/person-of-interest-le-quarte-vraiment-perdant-de-tf1-48183|titre=« ''Person of Interest'' : le Quarté vraiment perdant de TF1 ? »|site=Toutelatele.com|consulté le=28 mars 2013}}</ref> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = Reese et Finch doivent protéger cette fois-ci quatre personnes et selon Finch elles sont toutes liées. Reese découvre qu'une de ces personnes est morte et n'a pas pu empêcher le meurtre d'une autre. Il découvre que toutes les quatre étaient tous présentes sur les lieux d'un accident de voiture d'un dealer et lui ont volé son argent. Le lieutenant Carter a été suspendue après la mort de son informateur (tué par Reese pour la protéger). Mark Snow, l'ancien chef de Reese à la CIA, s'adresse à Carter pour l'aider à arrêter Reese. Il lui explique que Reese a tué Kara Stanton, son ancienne partenaire à la CIA. Reese réussit à sauver les deux femmes restantes, mais avant qu'il s'en aille, il rencontre Snow qui tente de le raisonner en lui disant de rentrer. Reese refuse et il se fait tirer dessus par le collègue de Snow, Tyrell Evans. Reese est sauvé par Finch. Carter qui avait suivi Reese grâce au sang laissé par ce dernier, découvre que Reese et Finch sont associés. Elle décide toutefois de les laisser partir alors qu'elle aurait pu les arrêter tous les deux.
+ | invités            = 
+* [[Michael Murphy (acteur)|Michael Murphy]] (le sénateur Jim Hallen)
+* [[Bridget Regan]] (Wendy McNally)
+* [[Melonie Diaz]] (Paula Vasquez)
+* [[Jeremy Beck]] (Matt Dugan)
+* [[Helen Coxe]] (Claire Ryan)
+* [[J. Bernard Calloway]] (Dayne)
+* [[Selenis Leyva]] (Hosking)
+* [[Lucas Caleb Rooney]] (Diski)
+* [[Jack Gwaltney]] (Davis Bannerman)
+* [[Allan Louis]] (le lieutenant Olson)
+* [[Christina Gordon]] (l'officier Demora)
+* [[Keren Dukes]] (l'assistante)
+* [[Morgan Weed]] (la coiffeuse)
+* [[Tracey Ruggiero]] (l'infirmière)
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Wendy McNally (<span style="color:green">victime</span>)
+* Paula Vasquez (<span style="color:green">victime</span>)
+* Matt Duggan (<span style="color:green">victime</span>)
+* Claire Ryan (<span style="color:green">victime</span>)
+ | commentaire        =
+}}
+
+=== Épisode 11 : ''Fenêtre sur cour'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|en|Super}}
+ | traduction titre   = 
+ | numéro             = 11 (1-11)
+ | code de production = 2J6211
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|12|janvier|2012|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|25|septembre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/> 
+* {{Québec}} : {{date|14|novembre|2012|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|27|mars|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|4|août|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | scénariste         = [[David Slack]]
+ | réalisateur        = [[Stephen Williams (réalisateur)|Stephen Williams]]
+ | audience           = 
+* {{Audience|États-Unis|14.86|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2012/01/13/thursday-final-ratings-big-bang-theory-adjusted-up-private-practice-adjusted-down/116462/ « Thursday final ratings: ''The Big Bang Theory'' adjusted up; ''Private Practice'' adjusted down »] sur ''Zap2It.com'', consulté le 13 janvier 2012</ref> <small>(première diffusion)</small>
+* {{Audience|Belgique|216.2|m}}<ref name="audiencebelge-25/09/2012"/> <small>(première diffusion)</small>
+* {{Audience|France|6.60|M}}<ref name="ép.10à12"/> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = Finch réussit à trouver un chirurgien pour Reese, blessé par une balle dans l'épisode précédent. Harold loue alors un appartement pour son ami qui est maintenant en fauteuil roulant. Mais la Machine a sorti un autre numéro, celui d'Ernie Trask, le concierge de l'immeuble où John et Harold se trouvent. Les rôles vont être inversés : Finch sur le terrain et John sur les ordinateurs. Les deux hommes s’aperçoivent alors que Trask vient d'acheter une arme. Finch s'introduit donc dans son bureau et y découvre des photos de Lily, une des locataires de l'immeuble, et croit que Trask la harcèle. Reese pense également que Trask veut tuer Rick, le petit ami de Lily. Ils confrontent Trask qui leur révèle que c'est Rick qui harcèle la femme. Finch, Trask, et Reese sauvent Lily et Rick tombe d'une fenêtre, sous la menace de John. Carter essaye de retrouver Finch et ce dernier accepte enfin de la rencontrer. Il lui demande de surveiller Derek Watson, une autre personne qui serait impliquée dans un crime. Carter empêche Watson de commettre un meurtre.
+ | invités            = 
+* [[David Zayas]] (Ernie Trask)
+* [[Kelli Barrett]] (Lily Thornton)
+* [[Bill Heck]] (Rick Morris)
+* [[Ramsey Faragallah]] ({{Dr}} Farouk Madani)
+* [[Frank Deal]] (Doug Stanley)
+* {{Lien|fr=Cotter Smith|lang=en}} ([[Personnages de Person of Interest#Denton Weeks|Denton Weeks]])
+* [[Peggy J. Scott]] ({{Mme}} Fuentes)
+* [[Angel Marrero]] (le membre du gang)
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Ernie Trask (<span style="color:green">victime</span>)
+* Dereck Watson (<span style="color:red">criminel</span>)
+ | commentaire        = 
+* Le tire français fait référence au film culte ''[[Fenêtre sur cour]]''. 
+}}
+
+=== Épisode 12 : ''Pour sa défense'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|en|Legacy}}
+ | traduction titre   = Héritage
+ | numéro             = 12 (1-12)
+ | code de production = 2J6212
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|19|janvier|2012|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|2|octobre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/> 
+* {{Québec}} : {{date|21|novembre|2012|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|27|mars|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|4|août|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | scénariste         = [[Amanda Segel]]
+ | réalisateur        = [[Brad Anderson (réalisateur)|Brad Anderson]]
+ | audience           = 
+* {{Audience|États-Unis|14.4|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2012/01/20/thursday-final-ratings-big-bang-theory-tops-american-idol-1st-half-hour-office-mentalist-greys-adj-up-person-rob-parks-adj-down/117089/ « Thursday final ratings: ''The Big Bang Theory'' tops ''American Idol'' 1st half hour; ''The Office'', ''Mentalist'', ''Grey's Anatomy'' adjusted up; '''''Person of Interest''''', ''Rob'', ''Parks and Recreation'' adjusted down »] sur ''Zap2It.com'', consulté le 20 janvier 2012</ref> <small>(première diffusion)</small>
+* {{audience|Canada|750|m}}<ref>{{Lien archive|langue=en|horodatage archive=20120129040926|url=http://www.toronto.com/blog/post/711349--the-brioux-report-canadians-love-hockey-football-and-the-big-bang-theory|titre=The Brioux Report: Canadians love hockey, football and ''The Big Bang Theory''|site=Toronto.com|date=25 janvier 2012}}</ref> <small>(première diffusion)</small>
+* {{Audience|Belgique|268.9|m}}<ref name="audiencebelge-02/10/2012">[http://www.tuner.be/2012/10/audiences-mardi-2-octobre-2012/ « Audience belge des épisodes 12 et 13 »] sur ''Tuner.be'', consulté le 19 octobre 2013</ref> <small>(première diffusion)</small>
+* {{Audience|France|5.42|M}}<ref name="ép.10à12"/> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = Reese rencontre enfin le lieutenant Carter pour les aider, lui et Finch, sur leur affaire. Ils doivent venir en aide à Andrea Gutierrez, une avocate qui défend des détenus et d'ex-détenus qui ont porté plainte concernant leur séjour derrière les barreaux. Ils découvrent que l'officier de probation de King, un client d'Andrea, est peut-être l'homme qui veut l'éliminer. Pendant ce temps, Reese demande à Fusco d'enquêter sur Finch. Ce dernier rencontre Will Ingram, le fils de son ancien associé, Nathan Ingram. Will commence à poser des questions sur la mort de son père et la nature de son travail.
+ | invités            = 
+* [[Michael Stahl-David]] ([[Personnages de Person of Interest#Will Ingram|Will Ingram]])
+* [[April Lee Hernández]] (Andrea Gutierrez)
+* [[Curtiss Cook]] (Terrence King)
+* [[Vito D'Ambrosio]] (Dominic Galuska)
+* [[Alex Cramer]] (Chris Scollard)
+* [[Eric Ruffin]] (Jacob King)
+* [[Starla Benford]] (Gloria Copeland)
+* [[Tuck Kinsey]] (Paul Kinsey)
+* [[Barbara Pitts]] (Melissa Kinsey)
+* [[Brian O'Neill]] (le juge O'Connor)
+* [[James Lloyd Reynolds]] (l'avocat)
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Andrea Gutierrez (<span style="color:green">victime</span>)
+ | commentaire        =
+}}
+
+=== Épisode 13 : ''Le Bouc émissaire'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|en|Root Cause}}
+ | traduction titre   = Cause profonde
+ | numéro             = 13 (1-13)
+ | code de production = 2J6213
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|2|février|2012|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|2|octobre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/> 
+* {{Québec}} : {{date|28|novembre|2012|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|3|avril|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|11|août|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | scénariste         = [[Erik Mountain]]
+ | réalisateur        = [[Richard J. Lewis]]
+ | audience           = 
+* {{Audience|États-Unis|15.1|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2012/02/03/thursday-final-ratings-american-idol-big-bang-theory-greys-anatomy-office-mentalist-adjusted-up-rob-adjusted-down/118569/ « Thursday final ratings: ''American Idol'', ''The Big Bang Theory'', ''Grey's Anatomy'', ''The Office'', ''Mentalist'' adjusted up; ''Rob'' adjusted down »] sur ''Zap2It.com'', consulté le 3 février 2012</ref> <small>(première diffusion)</small>
+* {{audience|Canada|769|m}}<ref>{{Lien archive|langue=en|horodatage archive=20120210095324|url=http://www.toronto.com/blog/post/712795--the-brioux-report-canada-bowled-over-by-the-super-bowl|titre=The Brioux Report: Canada bowled over by the ''Super Bowl''|site=Toronto.com|date=8 février 2012}}</ref> <small>(première diffusion)</small>
+* {{Audience|Belgique|216.8|m}}<ref name="audiencebelge-02/10/2012"/> <small>(première diffusion)</small>
+* {{Audience|France|7.24|M}}<ref name="ép.13à15">{{Lien web|url=https://www.toutelatele.com/person-of-interest-7-millions-de-telespectateurs-assures-pour-tf1-48361|titre=« ''Person of Interest'' : 7 millions de téléspectateurs assurés pour TF1 »|site=Toutelatele.com|consulté le=4 avril 2013}}</ref> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = Reese et Finch doivent aider Scott Powell, un père de famille au chômage à cause des restrictions budgétaires mises en place par Michael Delancey, un membre du congrès. Ils découvrent que Scott Powell avait envoyé des menaces de mort à Delancey et concluent qu'il compte le tuer. Mais il n'en est rien : Powell s'est fait piéger pour le meurtre de Dalancey et est arrêté par le [[FBI]], mais Reese l'aide à s'échapper. Finch a été piraté et ne peut plus utiliser ses systèmes informatiques. Il demande alors l'aide de Zoe Morgan, et découvrent que c'est Pete Matheson, le partenaire en affaires de Delancey, qui a engagé un assassin et une hackeuse connue sous le nom de Root pour tuer Delancey et piéger Powell. Matheson est retrouvé mort, Root contacte Finch et admet avoir tué Matheson. Elle connait le nom de Finch.
+ | invités            = 
+* [[Myk Watford]] (Scott Powell)
+* [[Amy Hargreaves]] (Leslie Powell)
+* [[Erin Kilgore]] (Mia Powell)
+* [[Bill Cohen]] (Pawn Broker)
+* [[Victor Slezak]] (Michael Delancey)
+* [[Damian Young]] (Pete Matheson)
+* [[Dan Ziskie]] (le sénateur Gene Atkins)
+* [[Ryan Breslin]] (l'étudiant)
+* [[Casey Predovic]] (l'adolescent)
+* [[Michael Milligan]] (le superviseur de la campagne)
+* {{lien|lang=it|trad=John Cenatiempo}} (le tueur à gages)
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Scott Powell (<span style="color:green">victime</span>)
+* Teddy Billick (<span style="color:red">criminel</span>)
+ | commentaire        =
+}}
+
+=== Épisode 14 : ''L'Art de la guerre'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|en|Wolf and Cub}}
+ | traduction titre   = Le loup et le petit
+ | numéro             = 14 (1-14)
+ | code de production = 2J6214
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|9|février|2012|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|9|octobre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/> 
+* {{Québec}} : {{date|5|décembre|2012|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|3|avril|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|11|août|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | scénariste         = [[Nic Van Zeebroeck]] et [[Michael Sopczynski]]
+ | réalisateur        = [[Chris Fisher]]
+ | audience           = 
+* {{Audience|États-Unis|15.14|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2012/02/10/thursday-final-ratings-the-big-bang-theory-american-idol-greys-anatomy-the-mentalist-vampire-diaries-adjusted-up-rob-private-practice-the-finder-up-all-nig/119426/ « Thursday final ratings: ''The Big Bang Theory'', ''American Idol'', ''Grey's Anatomy'', ''The Mentalist'', ''Vampire Diaries'' adjusted up; ''Rob'', ''Private Practice'', ''The Finder'', ''Up All Night'' adjusted down »] sur ''Zap2It.com'', consulté le 10 février 2012</ref> <small>(première diffusion)</small>
+* {{audience|Canada|800|m}}<ref>{{Lien archive|langue=en|horodatage archive=20120216201044|url=http://www.toronto.com/blog/post/713763--the-brioux-report-the-grammy-awards-hit-high-ratings-note-for-global|titre=The Brioux Report: ''The Grammy Awards'' hit high ratings note for Global|site=Toronto.com|date=14 février 2012}}</ref> <small>(première diffusion)</small>
+* {{Audience|Belgique|283.1|m}}<ref name="audiencebelge-09/10/2012">[http://www.tuner.be/2012/10/audiences-belges-mardi-09-octobre-2012/ « Audience belge des épisodes 14 et 15 »] sur ''Tuner.be'', consulté le 19 octobre 2013</ref> <small>(première diffusion)</small>
+* {{Audience|France|6.78|M}}<ref name="ép.13à15"/> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = Finch et Reese s’installent de nouveau à la bibliothèque et la prochaine personne d’intérêt est Darren McGrady. Dès son arrivée à la maison de Darren, Reese découvre que le frère aîné de Darren a été assassiné trois jours plus tôt. Avec l’aide de Carter, il apprend que les auteurs de crime sont trois hommes liés à Andre, propriétaire d’un magasin de bandes dessinées. Darren, désespéré, achète une arme et veut se venger. Un suspect du meurtre du frère de Darren est arrêté mais il est vite libéré, par manque de preuves, et bénéficiant de l’aide d’un capitaine de police corrompu. Reese en capture un autre (Curtis) et l'oblige à révéler l’endroit où ils ont caché l’arme du crime. La police arrive à temps pour arrêter les coupables et sauver Darren qui avait entre-temps été enlevé par ces mêmes hommes. Le garçon est envoyé vivre dans une famille d’accueil.    
+ | invités            = 
+* [[Michael Stahl-David]] ([[Personnages de Person of Interest#Will Ingram|Will Ingram]])
+* [[Astro (rappeur)|Astro]] (Darren McGrady)
+* [[Malik Yoba]] (Andre Wilcox)
+* [[Ro Boddie]] (Brick)
+* [[Jon Michael Hill]] (Curtis)
+* [[Sheldon Best]] (Trim)
+* [[Brian Reddy]] (le lieutenant Hill)
+* [[Michael Mandell]] (Keach)
+* [[Aja Naomi King]] (Lisa)
+* [[Helmar Augustus Cooper]] (le marchand)
+* [[Thuliso Dingwall]] (l'enfant aux bandes dessinées)
+* [[Julie Sharbutt]] (la secrétaire)
+* [[Joshua Elijah Reese]] (le voyou {{numéro|1}})
+* [[Nnambi Nwosa]] (le voyou {{numéro|2}})
+* [[Jeffrey Nicholas Brown]] (le policier)
+* [[Derrick Simmons]] (le membre du gang {{numéro|1}})
+* [[Roy T. Anderson]] (le membre du gang {{numéro|2}})
+* [[Curtis Lyons]] (le membre du gang {{numéro|3}})
+* [[Jeremy Sample]] (le membre du gang {{numéro|4}})
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Darren McGrady (<span style="color:green">victime</span>)
+ | commentaire        =
+}}
+
+=== Épisode 15 : ''Vu de l'intérieur'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|en|Blue Code}}
+ | traduction titre   = Code bleu
+ | numéro             = 15 (1-15)
+ | code de production = 2J6215
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|16|février|2012|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|9|octobre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/> 
+* {{Québec}} : {{date|23|janvier|2013|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|3|avril|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|18|août|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | réalisateur        = [[David Von Ancken]]
+ | scénariste         =	[[Denise Thé]]
+ | audience           =  
+* {{Audience|États-Unis|13.16|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2012/02/17/thursday-final-ratings-american-idol-vampire-diaries-greys-anatomy-big-bang-theory-30-rock-office-adjusted-up-person-of-interest-mentalist-adjusted-down/120429/ « Thursday final ratings: ''American Idol'', ''Vampire Diaries'', ''Grey's Anatomy'', ''The Big Bang Theory'', ''30 Rock'', ''The Office'' adjusted up; '''''Person of Interest''''', ''Mentalist'', ''The Secret Circle'' adjusted down »] sur ''Zap2It.com'', consulté le 17 février 2012</ref> <small>(première diffusion)</small>
+* {{audience|Canada|1.019|M}}<ref>{{Lien archive|langue=en|horodatage archive=20120413181822|url=http://www.toronto.com/blog/post/714568--the-brioux-report-survivor-and-the-amazing-race-roar-back-in-pre-oscar-week|titre=The Brioux Report: ''Survivor'' and ''The Amazing Race'' roar back in pre-Oscar week|site=toronto.com|date=23 février 2012}}</ref> <small>(première diffusion)</small>
+* {{Audience|Belgique|245.0|m}}<ref name="audiencebelge-09/10/2012"/> <small>(première diffusion)</small>
+* {{Audience|France|5.60|M}}<ref name="ép.13à15"/> <small>(première diffusion)</small>
+ | invités            = 
+* {{Lien|fr=Michael Aronov|lang=en}} (Michael Cahill / Daniel Tulley)
+* [[José Zúñiga]] (Neil Vargas)
+* [[Robin Lord Taylor]] (Ajax)
+* [[Jonno Roberts]] (Peter Arndt)
+* [[Michael Laurence]] (Hollister)
+* [[Jill Paice]] (Melinda Tulley)
+* [[Skylar Gaertner]] (Danny)
+* [[Skipp Sudduth]] (le lieutenant Byrne)
+* [[Reg E. Cathey]] (Ian Davidson)
+* [[Thom Sesma]] ({{M.}} Su)
+* [[Michael Berresse]] (L.O.S.)
+* [[Jimmy Palumbo]] (le lieutenant)
+* [[Walter Belenky]] (le technicien)
+* [[Keith Eric Chappelle]] (l'employé médical)
+| synopsis           = 
+| résumé             = Reese infiltre un réseau de [[contrebande]] pour surveiller Michael Cahill, un homme violent qui travaille pour Niel Vargas. Mais en réalité, Cahill est un policier infiltré dont le véritable nom est Daniel Tulley. Reese apprend que Vargas a des contacts avec le HR, l'organisation criminelle composée de policiers corrompus. Pour éviter que Cahill / Tulley soit découvert, Fusco va devoir détruire sa fiche, mais il aura quelques problèmes avec Ian Davidson, l'informateur de Vargas, prêt à le descendre. Reese sauve Fusco de justesse et lui demande d'infiltrer le HR.
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Michael Cahill / Daniel Tulley (<span style="color:green">victime</span>)
+| commentaire        =
+* La chanson diffusée à la fin est «''{{Lien|If I Had a Heart}}''», bien connue par les fans de la série [[Breaking Bad]], [[Misfits (série télévisée)|Misfits]], [[Following (série télévisée)|Following]] et tout récemment [[Vikings (série télévisée)|Vikings]]. 
+}}
+
+=== Épisode 16 : ''Gestion des risques'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|en|Risk}}
+ | traduction titre   = Risque
+ | numéro             = 16 (1-16)
+ | code de production = 2J6216
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|23|février|2012|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|16|octobre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/> 
+* {{Québec}} : {{date|30|janvier|2013|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|10|avril|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|18|août|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | scénariste         = [[Sean Hennen]]
+ | réalisateur        = [[Jeff T. Thomas]]
+ | audience           =  
+* {{Audience|États-Unis|14.56|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2012/02/24/thursday-final-ratings-big-bang-theory-american-idol-the-mentalist-adjusted-up-rob-private-practice-up-all-night-adjusted-down/121760/ « Thursday final ratings: ''The Big Bang Theory'', ''American Idol'', ''The Mentalist'' adjusted up; ''Rob'', ''Private Practice'', ''Up All Night'' adjusted down »] sur ''Zap2It.com'', consulté le 24 février 2012</ref> <small>(première diffusion)</small>
+* {{audience|Canada|832|m}}<ref>{{Lien archive|langue=en|horodatage archive=20120302224142|url=http://www.toronto.com/blog/post/714938--the-brioux-report-ctv-gets-big-bang-this-week-from-the-oscars|titre=The Brioux Report: CTV gets ''big bang'' this week from the Oscars|site=toronto.com|date=28 février 2012}}</ref> <small>(première diffusion)</small>
+* {{Audience|Belgique|265.6|m}}<ref name="audiencebelge-16/10/2012">[http://www.tuner.be/2012/10/audiences-belges-mardi-16-octobre-2012/ « Audience belge des épisodes 16 et 17 »] sur ''Tuner.be'', consulté le 19 octobre 2013</ref> <small>(première diffusion)</small>
+* {{Audience|France|6.59|M}}<ref name="ép.16à18">{{Lien web|url=https://www.toutelatele.com/person-of-interest-la-saison-1-en-baisse-mais-toujours-leader-48534|titre=« ''Person of Interest'' : la saison 1 en baisse mais toujours leader »|site=Toutelatele.com|consulté le=11 avril 2013}}</ref> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = Reese devient un riche [[investisseur]] afin d’observer la prochaine personne d'intérêt, impliqué dans une escroquerie à grande ampleur menée par un trader et un inspecteur de la Commission des opérations boursières. John pourra bien évidemment compter sur l'aide de Finch, mais sur celle de Carter et Fusco également...
+ | invités            = 
+* [[Matt Lauria]] (Adam Saunders)
+* [[John Scurti]] (Bob Sowoski)
+* [[David Furr]] (Paul Ashton)
+* [[Noelle Beck]] (Sydney Baylor)
+* [[Scott Cohen]] (Doug Rasmussen)
+* [[Mike Houston]] (l'officier Fordes)
+* [[Austin Lysy]] (Victor)
+* [[Deirdre O'Connell]] (Joan)
+* [[Bhavesh Patel]] (le technicien)
+* [[Vladimi Versailles]] (le livreur)
+* [[Charles Socarides]] (le courtier)
+* [[Carolina Bermudez]] (la journaliste)
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Adam Saunders (<span style="color:green">victime</span>)
+ | commentaire        =
+}}
+
+=== Épisode 17 : ''Deux Hommes et un couffin'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|en|Baby Blue}}
+ | traduction titre   = [[Post-partum]]
+ | numéro             = 17 (1-17)
+ | code de production = 2J6217
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|8|mars|2012|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|16|octobre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/> 
+* {{Québec}} : {{date|6|février|2013|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|10|avril|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|25|août|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | scénariste         = [[Patrick Harbinson]]
+ | réalisateur        = [[Larry Teng]]
+ | audience           = 
+* {{Audience|États-Unis|15.67|M}}<ref name="Rcd">{{en}} [http://tvbythenumbers.zap2it.com/2012/03/09/thursday-final-ratings-american-idol-adjusted-up-parks-recreation-adjusted-down/123866/ « Thursday final ratings: ''American Idol'' adjusted up; ''Parks and Recreation'' adjusted down »] sur ''Zap2It.com'', consulté le 9 mars 2012</ref> <small>(première diffusion)</small>
+* {{audience|Canada|665|m}}<ref>{{Lien web|langue=en|url=http://www.brioux.tv/2012/03/brioux-report-big-bang-wins-another.html|titre=The Brioux Report: ''Big Bang'' wins another week|site=brioux.tv|date=14 mars 2012}}</ref> <small>(première diffusion)</small>
+* {{Audience|Belgique|197.1|m}}<ref name="audiencebelge-16/10/2012"/> <small>(première diffusion)</small>
+* {{Audience|France|5.78|M}}<ref name="ép.16à18"/> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = Alors que Reese vient juste de sauver Moretti d'un piège tendu par Elias à sa sortie de prison, la Machine sort un numéro qui n'existe que depuis quelques mois, Reese et Finch soupçonnent qu'il s'agit d'une affaire d'usurpation d'identité. Lors de la visite de Finch à un hôpital, il comprend qu'il s'agit d'un enfant de six mois qui est menacé. En faisant pression sur l'hôpital, Finch découvre le nom du père, un riche industriel qui a eu une liaison avec sa secrétaire. Mais son épouse, originaire d'[[Europe de l'Est]], folle de jalousie, ne supporte pas cette infidélité en faisant disparaître la secrétaire dans un incendie, quant à la petite Leila, elle veut la faire sortir du pays via un passeur. Reese n'a pas d'autre choix que de demander de l'aide à Elias. Malheureusement, s'il récupère bien l'enfant, Reese se retrouve enfermé avec Leila dans un camion frigorifique. Elias voulait faire pression sur lui pour qu'il lui dise où se trouve Moretti. Pendant ce temps, Carter commence à avoir des doutes sur son alliance avec Reese et Finch lorsqu'Elias fait son apparition pour enlever Moretti, informé malgré lui par John qui a dû lui avouer pour sauver la vie de l'enfant.
+ | invités            = 
+* [[Mike McGlone]] ([[Personnages de Person of Interest#Bill Szymanski et Kane|le lieutenant Bill Szymanski]])
+* {{Lien|fr=Leslie Silva|lang=en}} (l'infirmière Mary Abbot)
+* [[Karl Kenzler]] ({{Dr}} Marcus Adalian)
+* [[Scott Bryce]] (Adnan Petrosian)
+* [[Kate Hodge]] (Nicola Petrosian)
+* [[Erich Bergen]] (Bradley Petrosian)
+* [[Juan Carlos Hernandez]] (Sammy Cruz)
+* [[Maria Elena Ramirez]] (Veda Cruz)
+* [[Ray Iannicelli]] (Rafael Alvarez)
+* [[Gregory Cook]] (Oshin)
+* [[Paul Krisikos]] (Milos)
+* [[Solomon Shiv]] (Novak)
+* [[Bret Lada]] (le petit ami de Bradley)
+* [[Meghan Grace O'Leary]] (la femme de l'accident)
+* [[Maria-Christina Oliveras]] (la caissière)
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Leila Smith (<span style="color:green">victime</span>)
+* Gianni Moretti (<span style="color:green">victime</span>)
+ | commentaire        =
+* Grâce à cet épisode, la série signe son record d’audience pour la saison 1 aux États-Unis<ref name="Rcd"/>.
+* Le titre original est une variante de « Baby Blues », un état de dépression qui accompagne parfois l'accouchement.
+* Finch prend le pseudonyme de "Dr Tillman" pour infiltrer la clinique dans laquelle est née la petite Leila Smith. Tillman est une référence à Megan Tillman, la personne d’intérêt de l’épisode 4 de cette saison, personne que Finch appréciait.  
+}}
+
+=== Épisode 18 : ''Crise d'identité'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|en|Identity Crisis}}
+ | traduction titre   = Crise d'identité
+ | numéro             = 18 (1-18)
+ | code de production = 2J6218
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|29|mars|2012|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|23|octobre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/>
+* {{Québec}} : {{date|13|février|2013|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|10|avril|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|25|août|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | scénariste         = [[Amy Berg]]
+ | réalisateur        = [[Charles Beeson]]
+ | audience           =  
+* {{Audience|États-Unis|14.59|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2012/03/30/thursday-final-ratings-american-idolthe-big-bang-theory-missing-and-vampire-diaries-adjusted-up-rules-and-touch-adjusted-down/126702/ « Thursday final ratings: ''American Idol'', ''The Big Bang Theory'', ''Missing'' and ''Vampire Diaries'' adjusted up, ''Rules'' and ''Touch'' adjusted down »] sur ''Zap2It.com'', consulté le 30 mars 2012</ref> <small>(première diffusion)</small>
+* {{audience|Canada|971|m}}<ref>{{Lien web|langue=en|url=http://www.brioux.tv/2012/04/brioux-report-big-bang-easily-tops.html|titre=The Brioux Report: ''Big Bang'' easily tops Junos, Sun News gets lift from political boxing stunt show|site=brioux.tv|date=3 avril 2012}}</ref> <small>(première diffusion)</small>
+* {{Audience|Belgique|262.0|m}}<ref name="audiencebelge-23/10/2012">[http://www.tuner.be/2012/10/audiences-belges-mardi-23-octobre-2012/ « Audience belge des épisodes 18 à 20 »] sur ''Tuner.be'', consulté le 19 octobre 2013</ref> <small>(première diffusion)</small>
+* {{Audience|France|5.07|M}}<ref name="ép.16à18"/> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = C'est un cas un petit peu spécial que doivent affronter là Reese et Finch : en effet, le numéro sorti par la Machine ne semble avoir aucune identité. Aucune empreinte n'est même disponible. Pire, Finch se rend bientôt compte que l'individu pourrait mener une double vie, ou qu'il pourrait même y avoir deux personnes différentes. Cette dernière possibilité est la bonne, une femme ayant [[Usurpation d'identité|usurpé l'identité]] d'un homme, dans le but de dissimuler son trafic d'ecstasy. Elle va d'ailleurs en faire boire à Finch, à son insu, qui pensait protéger la bonne personne. Harold sera sauvé par Lionel.
+ | invités            = 
+* [[Sarah Wynter]] (Tara Verlander)
+* [[Rhys Coiro]] (Jordan Hester)
+* [[Seth Gilliam]] (le lieutenant Desmond Franklin)
+* [[Christopher Denham]] (Kyle Morrison)
+* [[Rafael Sardina]] (Jekyll)
+* [[Johnny Hopkins]] (Hyde)
+* [[Omer Barnea]] (Josef)
+* [[Mark Zimmerman]] (Richard Eckhart)
+* [[Mariann Mayberry]] (Maggie)
+* [[Ron McClary]] (l'agent de sécurité)
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Jordan Hester (<span style="color:green">victime</span>)
+ | commentaire        =
+}}
+
+=== Épisode 19 : ''Les Cinq Familles'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|en|Flesh and Blood}}
+ | traduction titre   = Chair et sang
+ | numéro             = 19 (1-19)
+ | code de production = 2J6219
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|5|avril|2012|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|23|octobre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/>
+* {{Québec}} : {{date|20|février|2013|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|17|avril|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|1|septembre|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | scénariste         = [[Amanda Segel]]
+ | réalisateur        = {{lien|Stephen Semel}}
+ | audience           =  
+* {{Audience|États-Unis|13.69|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2012/04/06/thursday-final-ratings-big-bang-theory-american-idol-person-of-interest-missing-up-all-night-adjusted-up-scandal-adjusted-down/127930/ « Thursday final ratings: ''The Big Bang Theory'', ''American Idol'', '''''Person of Interest''''', ''Missing'', ''Up All Night'' adjusted up; ''Scandal'' adjusted down »] sur ''Zap2It.com'', consulté le 6 avril 2012</ref> <small>(première diffusion)</small>
+* {{audience|Canada|834|m}}<ref>{{Lien web|langue=en|url=http://www.brioux.tv/2012/04/brioux-report-big-bangs-easter-miracle.html|titre=The Brioux Report: ''Big Bang's'' Easter Miracle|site=brioux.tv|date=11 avril 2012|brisé le=}}</ref> <small>(première diffusion)</small>
+* {{Audience|Belgique|234.3|m}}<ref name="audiencebelge-23/10/2012"/> <small>(première diffusion)</small>
+* {{Audience|France|6.80|M}}<ref name="ép.19à21">{{Lien web|url=https://www.toutelatele.com/person-of-interest-un-dernier-mercredi-victorieux-pour-tf1-48700|titre=« ''Person of Interest'' : un dernier mercredi victorieux pour TF1»|site=Toutelatele.com|consulté le=18 avril 2013}}</ref> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = Elias décide d'éliminer les cinq dirigeants des familles de la mafia de New York, avec l'aide des flics corrompus. C'est sans compter sur l'intervention de la Machine, de John et du lieutenant Carter.
+ | invités            = 
+* [[Kwoade Cross]] ([[Personnages de Person of Interest#Taylor Carter|Taylor Carter]])
+* [[Paul Schulze (acteur)|Paul Schulze]] (Gianni Moretti, Jr.)
+* [[Tony Darrow]] (Caparelli)
+* [[Arthur Nascarella]] (Basile)
+* [[Vincent Curatola]] (Vittorio Zambrano)
+* [[Lola Glaudini]] (le lieutenant Sherri Lablanca)
+* [[John Magaro]] (Carl Elias, âgé de 22 ans)
+* [[Ed Setrakian]] (Luciano Grifoni)
+* [[Stephanie DiMaggio]] (Gloria Recinto)
+* [[River Alexander Aguirre]] (Carl Elias, âgé de 12 ans)
+* [[Anthony Giordano]] (Gianni Moretti, Jr., âgé de 24 ans)
+* [[Ansel Davis Brasseur]] (l'officier)
+* [[Joe Maruzzo]] (le soldat {{numéro|1}})
+* [[Mark Morettini]] (le soldat {{numéro|2}})
+* [[Bryan Scott Johnson]] (le policier de la prison)
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Vittorio Zambrano (<span style="color:red">criminel</span>)
+* Caparelli (<span style="color:green">victime</span>)
+* Luciano Grifoni (<span style="color:green">victime</span>)
+* Basile (<span style="color:green">victime</span>)
+* Gianni Moretti, Jr. (<span style="color:green">victime</span>)
+ | commentaire        =
+}}
+
+=== Épisode 20 : ''Dans le dos'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|hi|Matsya Nyaya}}
+ | traduction titre   = La loi du poisson
+ | numéro             = 20 (1-20)
+ | code de production = 2J6220
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|26|avril|2012|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|23|octobre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/>
+* {{Québec}} : {{date|27|février|2013|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|17|avril|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|1|septembre|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | scénariste         = [[Ray Utarnachitt]]
+ | réalisateur        = [[Kevin Bray]]
+ | audience           =  
+* {{Audience|États-Unis|12.73|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2012/04/27/thursday-final-ratings-idol-big-bang-theory-greys-the-vampire-diariesmentalist-scandal-adjusted-down/131096/ « Thursday final ratings: ''American Idol'', ''The Big Bang Theory'', ''Grey's Anatomy'', ''The Vampire Diaries'', ''Mentalist'' and ''Missing'' adjusted up; ''Scandal'' adjusted down »] sur ''Zap2It.com'', consulté le 27 avril 2012</ref> <small>(première diffusion)</small>
+* {{audience|Canada|731|m}}<ref>{{Lien web|langue=en|url=http://www.brioux.tv/2012/05/brioux-report-cbc-and-tsn-see-second.html|titre=The Brioux Report: CBC and TSN see second round slump for Stanley Cup ratings|site=brioux.tv|date=2 mai 2012}}</ref> <small>(première diffusion)</small>
+* {{Audience|Belgique|192.3|m}}<ref name="audiencebelge-23/10/2012"/> <small>(première diffusion)</small>
+* {{Audience|France|6.07|M}}<ref name="ép.19à21"/> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = La Machine sort le numéro de Tommy Clay, un convoyeur de fonds. Reese intègre l'équipe de cet homme là, et leur première mission se passe bien. Plus tard, Reese découvre que la personne d'intérêt a une femme et un enfant. Durant l'une de leurs tournées, ils vont récupérer du platine qui a pour valeur 1,5 million de dollars. Le convoi va se faire attaquer et, durant cette attaque, Reese est blessé dans le dos par Clay. Le « RH » (groupe de policiers corrompus) et le lieutenant Fusco le retrouvent après attaché. Le « RH » tente de tuer Reese mais Fusco lui sauve la vie. Malheureusement, le convoyeur de fond, qui était malhonnête, a été doublé par sa coéquipière et maitresse, et est tué. 
+À la fin de cet épisode, on se rend compte que l'ancienne coéquipière de Reese à la CIA, Kara Stanton, est en vie. 
+ | invités            = 
+* [[Sean McCarthy]] (Lee Fusco)
+* [[Pablo Schreiber]] (Tommy Clay)
+* [[Virginia Kull]] (Ashley)
+* [[Lenny Venito]] (Murray Langston)
+* [[Gretchen Hall]] (Joyce Clay)
+* [[Briana Carlson-Goodman]] (Dorie Mills)
+* [[Gerardo Rodriguez]] (le dealer de drogue)
+* [[Terry Schappert]] (le chef d'équipe)
+* [[Laurence Mason]] (le docteur)
+* [[John Rue]] (le lieutenant des homicides Robbery)
+* [[Tony Cheng]] (la victime)
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Tommy Clay (<span style="color:red">criminel</span> et <span style="color:green">victime</span>)
+* l'homme trompant sa petite amie (<span style="color:green">victime</span>)
+ | commentaire        =Le scénario est en partie inspiré du film français ''[[Le Convoyeur]]'' sorti en 2004.
+}}
+
+=== Épisode 21 : ''Coups de trop'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|en|Many Happy Returns}}
+ | traduction titre   = Joyeux anniversaire <ref>{{Lien|fr=Many happy returns (greeting)|lang=en}}</ref>
+
+ | numéro             = 21 (1-21)
+ | code de production = 2J6221
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|3|mai|2012|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|30|octobre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/>
+* {{Québec}} : {{date|6|mars|2013|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{France}} : {{date|17|avril|2013|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>
+* {{Suisse}} : {{date|8|septembre|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+ | scénariste         = '''Histoire''' : [[Erik Mountain]] et [[Jonathan Nolan]]<br />'''Mise en scène''' : [[Erik Mountain]]
+ | réalisateur        = [[Fred Toye|Frederick E. O. Toye]]
+ | audience           =  
+* {{Audience|États-Unis|13.27|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2012/05/04/thursday-final-ratingsthe-big-bang-theory-american-idol-vampire-diaries-greys-anatomy-adjusted-up-secret-circle-the-mentalist-scandal-adjusted-down/132411/ « Thursday final ratings: ''The Big Bang Theory'', ''American Idol'', ''Vampire Diaries'', ''Grey's Anatomy'', ''Mentalist'', adjusted up; ''The Secret Circle'', ''Scandal'' adjusted down »] sur ''Zap2It.com'', consulté le 4 mai 2012</ref> <small>(première diffusion)</small>
+* {{audience|Canada|770|m}}<ref>{{Lien web|langue=en|url=http://www.brioux.tv/2012/05/brioux-report-wrong-teams-afternoon.html|titre=The Brioux Report: wrong teams, afternoon scheduling has hammered hockey ratings|site=brioux.tv|date=9 mai 2012|brisé le=}}</ref> <small>(première diffusion)</small>
+* {{Audience|Belgique|301.0|m}}<ref name="audiencebelge-30/10/2012">[http://www.tuner.be/2012/10/audiences-belges-mardi-30-octobre-2012/ « Audience belge des épisodes 21 à 23 »] sur ''Tuner.be'', consulté le 19 octobre 2013</ref> <small>(première diffusion)</small>
+* {{Audience|France|4.95|M}}<ref name="ép.19à21"/> <small>(première diffusion)</small>
+ | synopsis           =
+ | résumé             = Une jeune femme du nom de Sarah Jennings tente d'échapper à un agresseur inconnu en utilisant de fausses identités comme Karen Garner ou encore Sarah Atkins. De plus, elle est recherchée par les [[United States Marshals Service|Marshals]]. Finch décide de mettre à l'écart Reese de ce cas car c'est son anniversaire, mais en réalité, c'est aussi et surtout, pour éviter de lui faire raviver des douloureux souvenirs concernant la femme qu'il aimait, Jessica. Finch finit malgré lui par faire appel à lui. Reese, dans un premier temps, trouve Sarah et lui explique un peu ce qui va se passer et lui jure de la protéger. Malgré cette promesse, Sarah tente de prendre la fuite par la gare et se retrouve arrêtée par la police sur les lieux. Reese tente d'aller la récupérer en se faisant passer pour un Marshal car seul un Marshal pouvait le faire, malheureusement il arrive trop tard car un autre Marshal, son mari, l'a récupérée et tente de s'enfuir avec elle. On apprend que l'agresseur qu'elle veut fuir n'est autre que son mari qui la bat. Reese arrive juste au moment où le Marshal tente de tuer Sarah et la sauve. On apprend ensuite que Reese a enfermé le Marshal dans une prison hors du pays (au [[Mexique]]).
+À la fin de l'épisode, Reese découvre enfin à quoi sert la clé que lui a offerte Finch en guise de cadeau d'anniversaire, elle lui permet d'avoir accès à ses nouveaux appartements. 
+ | invités            = 
+* [[Dagmara Domińczyk]] (Sarah Jennings / Karen Garner)
+* [[Jeremy Davidson (acteur)|Jeremy Davidson]] (Marshall Brad Jennings)
+* [[Kelly Coffield Park]] (le lieutenant Marianne Nichols)
+* [[Jonno Roberts]] (Peter Arndt)
+* [[Judith Ivey]] (Sharon)
+* [[Randall Duk Kim]] ({{M.}} Han)
+* [[Nombre Neccicito]] (Gustavo Peña)
+* [[Fred Applegate]] (le médecin légiste)
+* [[Charlie Plummer]] (l'enfant)
+* [[Samira Wiley]] (l'infirmière)
+* [[Roe Hartrampf]] (le barman)
+* [[Juan Carlos Infante]] (celui qui donne le ticket)
+* [[Akshay Kapoor]] (le vendeur)
+* [[Phil McGlaston]] (le policier)
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Sarah Jennings / Karen Garner (<span style="color:green">victime</span>)
+ | commentaire        =
+}}
+
+=== Épisode 22 : ''L'Espion espionné'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|en|No Good Deed}}
+ | traduction titre   = Mauvaise action
+ | numéro             = 22 (1-22)
+ | code de production = 2J6222
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|10|mai|2012|à la télévision}} sur [[Columbia Broadcasting System|CBS]] / [[Citytv]]
+* {{Belgique}} : {{date|30|octobre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/>
+* {{Québec}} : {{date|13|mars|2013|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{Suisse}} : {{date|8|septembre|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+* {{France}} : {{date|14|janvier|2014|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>{{,}}<ref name="deux derniers épisodes">[https://www.toutelatele.com/person-of-interest-la-fin-de-la-saison-1-inedite-le-14-janvier-sur-tf1-55361 « ''Person of Interest'' : La fin de la saison 1 inédite le 14 janvier 2014 sur TF1 »] sur ''Toutelatele.com'', consulté le 20 décembre 2013</ref>
+ | scénariste         = [[David Slack]]
+ | réalisateur        = [[Stephen Williams (réalisateur)|Stephen Williams]]
+ | audience           =  
+* {{Audience|États-Unis|12.96|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2012/05/11/thursday-final-ratings-big-bang-theory-idol-vampire-diaries-office-secret-circle-greys-adjusted-up-touch-scandal-adjusted-down/133458/ « Thursday final ratings: ''The Big Bang Theory'', ''American Idol'', ''Vampire Diaries'', ''The Office'', ''The Secret Circle'', ''Grey's Anatomy'' adjusted up; ''Touch'', ''Scandal'' adjusted down »] sur ''Zap2It.com'', consulté le 11 mai 2012</ref> <small>(première diffusion)</small>
+* {{Audience|Canada|818|m}}<ref>{{Lien web|langue=en|url=http://www.brioux.tv/2012/05/brioux-report.html|titre=The Brioux Report: 4 Mil+ say "I do" to ''Big Bang''|site=brioux.tv|date=16 mai 2012}}</ref> <small>(première diffusion)</small>
+* {{Audience|Belgique|218.8|m}}<ref name="audiencebelge-30/10/2012"/> <small>(première diffusion)</small>
+* {{Audience|France|6.18|M}}<ref name="ép.22et23">{{Lien web|url=https://www.toutelatele.com/person-of-interest-retour-gagnant-pour-la-serie-sur-tf1-56013|titre=« ''Person of Interest'' : 6.2 millions pour le retour de la série sur TF1 »|site=Toutelatele.com|consulté le=15 janvier 2014}}</ref> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = Henry Peck, analyste de la [[NSA]], découvre des anomalies sur ses rapports qui le conduisent sans le savoir à découvrir l'existence de la Machine. Traqué par des tueurs du gouvernement, il doit fuir afin de sauver sa vie. Finch tente de le persuader de cesser de comprendre et de passer à autre chose. Malheureusement, quelqu'un écoutait cette discussion  : Alicia Corwin. John découvre un morceau du passé de Finch.
+ | invités            = 
+* [[Carrie Preston]] ([[Personnages de Person of Interest#Grace Hendricks|Grace Hendricks]])
+* [[Jay O. Sanders]] ([[Personnages de Person of Interest#Le conseiller spécial|le conseiller spécial]])
+* [[Jacob Pitts]] (Henry Peck)
+* [[Marc Menchaca]] (Fox)
+* [[Kate Bond]] (Carrie Hale)
+* [[Andrew Weems]] (Ed Johnson)
+* [[Brett Anderson (acteur)|Brett Anderson]] (le vendeur)
+* [[Kelvin McGrue]] (le policier {{numéro|1}})
+* [[Kevin Nagle]] (le policier {{numéro|3}})
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Henry Peck (<span style="color:green">victime</span>)
+ | commentaire        =
+}}
+
+=== Épisode 23 : ''À la racine'' ===
+{{Saison de série télévisée/Épisode
+ | article détaillé   = 
+ | autre titre        = 
+ | titre original     = {{langue|en|Firewall}}
+ | traduction titre   = Pare-feu
+ | numéro             = 23 (1-23)
+ | code de production = 2J6223
+ | première diffusion = 
+* {{États-Unis}} / {{Canada}} : {{date|17|mai|2012|à la télévision}} sur [[Columbia Broadcasting System|CBS]]<ref name="date=finale-us"/> / [[Citytv]]
+* {{Belgique}} : {{date|30|octobre|2012|à la télévision}} sur [[La Une]]<ref name="programmetv"/>
+* {{Québec}} : {{date|20|mars|2013|à la télévision}} sur [[V (réseau de télévision)|V]]<ref name="vtele"/>
+* {{Suisse}} : {{date|15|septembre|2013|à la télévision}} sur [[RTS Un]]<ref name="diff RTS Un"/>
+* {{France}} : {{date|14|janvier|2014|à la télévision}} sur [[TF1]]<ref name="diff TF1"/>{{,}}<ref name="deux derniers épisodes"/>
+ | scénariste         = [[Greg Plageman]] et [[Jonathan Nolan]]
+ | réalisateur        = [[Richard J. Lewis]]
+ | audience           =  
+* {{Audience|États-Unis|13.47|M}}<ref>{{en}} [http://tvbythenumbers.zap2it.com/2012/05/18/thursday-final-ratings-american-idol-greys-anatomy-30-rock-adjusted-up-touch-scandal-adjusted-down/134984/ « Thursday final ratings: ''American Idol'', ''Grey's Anatomy'', ''30 Rock'' adjusted up; ''Touch'', ''Scandal'' adjusted down »] sur ''Zap2It.com'', consulté le 18 mai 2012</ref> <small>(première diffusion)</small>
+* {{Audience|Canada|988|m}}<ref>{{Lien web|langue=en|format=pdf|titre=Audience du {{23e}} épisode au Canada|url=https://www.bbm.ca/_documents/top_30_tv_programs_english/2012/nat05142012.pdf|site=BBM}}</ref> <small>(première diffusion)</small>
+* {{Audience|Belgique|184.2|m}}<ref name="audiencebelge-30/10/2012"/> <small>(première diffusion)</small>
+* {{Audience|France|5.40|M}}<ref name="ép.22et23"/> <small>(première diffusion)</small>
+ | synopsis           = 
+ | résumé             = Tandis que le FBI se rapproche dangereusement de Reese, un nouveau numéro sort, celui d'une psychologue qui serait pris pour cible par un de ses patients. Reese va devoir la protéger tout en évitant de se faire prendre par le FBI mais aussi par le « HR ». Pour cela il peut compter sur l'aide de Carter ainsi que celle de Fusco.
+ | invités            = 
+* [[Amy Acker]] (Caroline Turing / [[Personnages de Person of Interest#Samantha « Sam » Groves alias « Root »|« Root »]])
+* [[Anthony de Sando]] (Hans Friedrickson)
+* [[Jason Kolotouros]] (Jablonski)
+* {{lien|Aaron Lazar}} (Terrance Baxter)
+* [[Wayne Duvall]] (Seth Larsson)
+* [[James Michael Reilly]] (le lieutenant Sagan)
+* [[John Bolger]] (Sam Romano)
+* [[P.J. Benjamin]] (Peter Lewis)
+* [[PJ Sosko]] (Lulick)
+* [[Johnny Wu]] (le technicien du NYPD)
+* [[Lesley Shires]] (la réceptionniste)
+| nom du gimmick     = Personne(s) d'intérêt
+| gimmick            =
+* Caroline Turing alias « Root » (<span style="color:red">criminelle</span> et <span style="color:green">victime</span>)
+ | commentaire        =
+}}
+
+== Audiences aux États-Unis ==
+=== Taux sur les 18-49 ans ===
+Le taux sur les 18-49 ans est un des critères importants pour juger de l'avenir (renouvellement ou annulation) des séries diffusées à la télévision américaine. Un taux de 1 % signifie que 1 % de tous les habitants du pays ayant entre 18 et 49 ans regarde le programme<ref>[http://www.audiencesusa.com/article-top-series-saison-2012-2013-plus-qu-une-semaine-avant-les-upfronts-2013-117581875.html « Top séries saison 2012 / 2013 : plus qu'une semaine avant les upfronts 2013 »] sur ''Audiencesusa.com'', consulté le 8 mai 2014</ref>.
+
+{| class="wikitable" style="font-size:90%; text-align:center; width: 50%; margin-left: auto; margin-right: auto;"
+|-
+! N° d'épisode
+! Taux sur les 18-49 ans (en %)<ref name="audience finale">{{en}} [https://tvseriesfinale.com/tv-show/person-of-interest-ratings-2011-2012/ « ''Person of Interest'': 2011-12 TV season ratings »] sur ''TVSeriesFinale.com'', consulté le 4 mai 2014</ref>
+|-
+| 1 || 3.1
+|-
+| 2 || 2.7
+|-
+| 3 || 2.6
+|-
+| 4 || 2.8
+|-
+| 5 || 2.7
+|-
+| 6 || 2.7
+|-
+| 7 || 2.7
+|-
+| 8 || 2.6
+|-
+| 9 || 2.8
+|-
+| 10 || 2.8
+|-
+| 11 || 3.2
+|-
+| 12 || 3.2
+|-
+| 13 || 3.3
+|-
+| 14 || 3.3
+|-
+| 15 || 2.8
+|-
+| 16 || 3.1
+|-
+| 17 || 3.4
+|-
+| 18 || 3.3
+|-
+| 19 || 3
+|-
+| 20 || 2.4
+|-
+| 21 || 2.5
+|-
+| 22 || 2.6
+|-
+| 23 || 2.5
+|}
+
+=== Audiences moyennes ===
+* Sur le nombre de téléspectateurs, cette saison totalise une moyenne de 13,3 millions de téléspectateurs<ref name="audience finale"/>.
+* Sur le taux 18-49 ans, cette saison totalise un taux moyen de 2.9 %<ref name="audience finale"/>.
+
+Ces chiffres sont basés sur les audiences des épisodes inédits enregistrés lors de leur jour de diffusion et non en Live + 7 jours.
+
+== Notes et références ==
+{{Références}}
+
+== Liens externes ==
+* [https://www.imdb.com/title/tt1839578/episodes?season=1 Saison 1 de ''Person of Interest''] sur ''[[Internet Movie Database|IMDb]]''
+
+{{Palette|Person of Interest}}
+{{Portail|séries télévisées américaines|SF}}
+
+[[Catégorie:Saison de Person of Interest| 1]]

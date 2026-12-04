@@ -201,11 +201,13 @@ private struct PlexMetadataView: View {
                         if let year = metadata.year {
                             Text(String(year)).font(.system(size: 13)).foregroundStyle(Theme.secondary)
                         }
-                        if let summary = metadata.summary {
-                            Text(summary)
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(Theme.secondary)
-                                .lineLimit(5)
+                        if let summary = metadata.summary, !summary.isEmpty {
+                            ExpandableOverview(
+                                text: summary,
+                                collapsedLines: 5,
+                                fontSize: 12.5,
+                                resetID: metadata.ratingKey
+                            )
                         }
                         if isPlayable {
                             Button {

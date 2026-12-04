@@ -359,9 +359,15 @@ struct WebDAVBrowserView: View {
                                     if metadataLoading { ProgressView().controlSize(.small) }
                                 }
                             }
-                            if let overview = metadata.work.overview {
-                                Text(overview).font(.system(size: 12)).foregroundStyle(Theme.secondary)
-                                    .lineLimit(4)
+                            if let overview = metadata.work.overview, !overview.isEmpty {
+                                ExpandableOverview(
+                                    text: overview,
+                                    collapsedLines: 4,
+                                    fontSize: 12,
+                                    resetID: currentPath + MetadataLanguage.current().identifier,
+                                    onToggle: { writeDebugSeason(workOverviewExpanded: $0) },
+                                    autoExpandRank: 1
+                                )
                                 OverviewLanguageHint(overviewLanguage: metadata.work.overviewLanguage)
                             }
                             ratingChips(metadata.work.allRatings)
@@ -408,14 +414,87 @@ struct WebDAVBrowserView: View {
                             Text("当前选集").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.secondary)
                             Text(episodeTitle(selected, metadata: metadata))
                                 .font(.system(size: 13, weight: .medium))
+                                .textSelection(.enabled)
                             Text(selected.name).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.secondary)
+                            // The synopsis belongs to this file's season and episode number, so
+                            // switching the strip selection switches the text with it.
+                            if let overview = metadataEpisode(for: selected)?.overview, !overview.isEmpty {
+                                ExpandableOverview(
+                                    text: overview,
+                                    collapsedLines: 4,
+                                    fontSize: 12,
+                                    resetID: selected.path + MetadataLanguage.current().identifier,
+                                    onToggle: { writeDebugSeason(episodeOverviewExpanded: $0) },
+                                    autoExpandRank: 2
+                                )
+                                OverviewLanguageHint(overviewLanguage: metadataEpisode(for: selected)?.overviewLanguage)
+                            } else {
+                                Text("暂无单集简介")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Theme.secondary)
+                            }
                         }
                         .padding(.horizontal, 24)
+                        .onAppear {
+                            autoSelectEpisodeIfRequested()
+                            writeDebugSeason()
+                        }
+                        .onChange(of: selectedEpisodePath) { _, _ in writeDebugSeason() }
                     }
                 }
                 .padding(.vertical, 18)
             }
         }
+    }
+
+    /// Acceptance hook (`OPENFUSE_DEBUG_SEASON=1`): what the season page is
+    /// showing, so a script can assert the selection and the toggles without
+    /// reading pixels. `OPENFUSE_SELECT_EPISODE=<n>` selects the n-th card on
+    /// first appearance (1-based).
+    private func writeDebugSeason(
+        workOverviewExpanded: Bool? = nil, episodeOverviewExpanded: Bool? = nil
+    ) {
+        if workOverviewExpanded != nil { debugWorkExpanded = workOverviewExpanded }
+        if episodeOverviewExpanded != nil { debugEpisodeExpanded = episodeOverviewExpanded }
+        guard ProcessInfo.processInfo.environment["OPENFUSE_DEBUG_SEASON"] == "1" else { return }
+        let selected = selectedEpisodeEntry
+        let episode = selected.flatMap { metadataEpisode(for: $0) }
+        let payload: [String: Any] = [
+            "path": currentPath,
+            "selectedPath": selected?.path ?? "",
+            "selectedFile": selected?.name ?? "",
+            "episodeLabel": episode?.label ?? "",
+            "episodeTitle": episode?.title ?? "",
+            "episodeOverview": episode?.overview ?? "",
+            "episodeOverviewLanguage": episode?.overviewLanguage ?? "",
+            "episodeTitleLanguage": episode?.titleLanguage ?? "",
+            "workOverviewLanguage": directoryMetadata?.work.overviewLanguage ?? "",
+            "workOverviewLength": (directoryMetadata?.work.overview ?? "").count,
+            "episodeCount": episodeEntries.count,
+            "metadataEpisodeCount": directoryMetadata?.episodes.count ?? 0,
+            "workOverviewExpanded": debugWorkExpanded as Any,
+            "episodeOverviewExpanded": debugEpisodeExpanded as Any,
+            "metadataLanguage": MetadataLanguage.current().identifier,
+        ]
+        let dir = AppModel.shared.acceptanceDirectory()
+        if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: dir.appendingPathComponent("season.json"), options: .atomic)
+        }
+    }
+
+    @State private var debugWorkExpanded: Bool?
+    @State private var debugEpisodeExpanded: Bool?
+    @State private var autoSelected = false
+
+    /// Acceptance hook: `OPENFUSE_SELECT_EPISODE=<n>` picks the n-th card once.
+    private func autoSelectEpisodeIfRequested() {
+        guard !autoSelected,
+              let raw = ProcessInfo.processInfo.environment["OPENFUSE_SELECT_EPISODE"],
+              let rank = Int(raw), rank >= 1, rank <= episodeEntries.count else { return }
+        autoSelected = true
+        let entry = episodeEntries[rank - 1]
+        selectedEpisodePath = entry.path
+        model.setWebDAVEpisodeSelection(entry.path, for: source)
     }
 
     private func singleSeasonPoster(preview: DirectoryMetadata, seasonEntry: RemoteEntry) -> some View {
@@ -429,8 +508,13 @@ struct WebDAVBrowserView: View {
                             Text(seasonEntry.folderDisplayName)
                                 .font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.accent)
                             Text(preview.work.year.map(String.init) ?? "").font(.system(size: 12)).foregroundStyle(Theme.secondary)
-                            if let overview = preview.work.overview {
-                                Text(overview).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(4)
+                            if let overview = preview.work.overview, !overview.isEmpty {
+                                ExpandableOverview(
+                                    text: overview,
+                                    collapsedLines: 4,
+                                    fontSize: 12,
+                                    resetID: seasonEntry.path + MetadataLanguage.current().identifier
+                                )
                             }
                             ratingChips(preview.work.allRatings)
                         }
@@ -1084,10 +1168,7 @@ private struct DirectoryMetadataHeader: View {
                     }
                 }
                 if !multiMovie, let overview = metadata.work.overview, !overview.isEmpty {
-                    Text(overview)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.secondary)
-                        .lineLimit(2)
+                    ExpandableOverview(text: overview, collapsedLines: 2, fontSize: 11)
                     OverviewLanguageHint(overviewLanguage: metadata.work.overviewLanguage)
                 }
                 HStack(spacing: 10) {
@@ -1340,9 +1421,7 @@ private struct DirectoryDetailPanel: View {
                                     .foregroundStyle(Theme.secondary.opacity(0.7))
                             }
                             if !multiMovie, let overview = metadata.work.overview, !overview.isEmpty {
-                                Text(overview)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(Theme.secondary)
+                                ExpandableOverview(text: overview, collapsedLines: 4, fontSize: 12)
                             }
                         }
                         Spacer(minLength: 0)
@@ -1365,10 +1444,8 @@ private struct DirectoryDetailPanel: View {
                                         Text("\(episode.label) — \(episode.title)")
                                             .font(.system(size: 12.5, weight: .medium))
                                         if let overview = episode.overview, !overview.isEmpty {
-                                            Text(overview)
-                                                .font(.system(size: 10.5))
-                                                .foregroundStyle(Theme.secondary)
-                                                .lineLimit(2)
+                                            ExpandableOverview(text: overview, collapsedLines: 2, fontSize: 10.5)
+                                            OverviewLanguageHint(overviewLanguage: episode.overviewLanguage)
                                         }
                                         if let rating = episode.rating {
                                             Text("TMDB \(String(format: "%.1f", rating))/10")
