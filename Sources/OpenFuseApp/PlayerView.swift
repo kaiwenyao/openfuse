@@ -33,8 +33,11 @@ struct PlayerView: View {
                 .ignoresSafeArea()
 
             if player.showControls {
+                // Infuse shows its panel with no fade-in (`animated:NO`) and
+                // fades it out (`animated:YES`); a moving pointer should get
+                // the controls at once.
                 PlayerChrome(player: player)
-                    .transition(.opacity)
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
 
             if player.showFolderList {
@@ -101,10 +104,16 @@ struct PlayerView: View {
             removeKeyboardMonitor()
             removeHitDebugMonitor()
             removeRightClickMonitor()
+            player.revealCursor()
         }
         .onContinuousHover { phase in
-            if case .active = phase {
+            switch phase {
+            case .active:
                 player.noteMouseActivity()
+            case .ended:
+                // Leaving the picture hides the panel right away, like Infuse's
+                // `mouseExited:`; the idle timer is only for a resting pointer.
+                player.noteMouseExited()
             }
         }
         .sheet(isPresented: $player.showSubtitleDelayPrompt) {
