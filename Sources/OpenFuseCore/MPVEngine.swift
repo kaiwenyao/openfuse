@@ -112,6 +112,8 @@ public final class MPVEngine: @unchecked Sendable {
         headless: Bool = false,
         httpHeaders: [String] = [],
         thumbnailOutput: URL? = nil,
+        thumbnailFormat: String = "png",
+        thumbnailWidth: Int = 320,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) {
         if environment["OPENFUSE_DEBUG_TIMING"] == "1" {
@@ -128,17 +130,18 @@ public final class MPVEngine: @unchecked Sendable {
         setOption("osc", "no")
         setOption("osd-level", "0")
         if let thumbnailOutput {
-            // One decoded frame written as a PNG. Used by the scrubber hover
-            // preview on a private engine, so playback is never disturbed.
+            // One decoded frame written to `thumbnailOutput`. Used by the
+            // scrubber hover preview (320 px PNG) and the episode thumbnails
+            // (480 px JPEG) on private engines, so playback is never disturbed.
             try? FileManager.default.createDirectory(at: thumbnailOutput, withIntermediateDirectories: true)
             setOption("vo", "image")
-            setOption("vo-image-format", "png")
+            setOption("vo-image-format", thumbnailFormat)
             setOption("vo-image-outdir", thumbnailOutput.path)
             setOption("frames", "1")
             setOption("hwdec", "no")
             setOption("audio", "no")
             setOption("keep-open", "no")
-            setOption("vf", "scale=320:-2")
+            setOption("vf", "scale=\(thumbnailWidth):-2")
             setOption("sub-visibility", "no")
             setOption("sid", "no")
         } else {
