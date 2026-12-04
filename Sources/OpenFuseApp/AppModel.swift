@@ -369,17 +369,15 @@ final class AppModel: ObservableObject {
         recent = store.recentlyPlayed(limit: 200)
     }
 
-    /// Thumbnail for a home history card. Server Jellyfin stills are preferred;
-    /// WebDAV uses the matched episode still/poster; local uses a frame cached
-    /// during playback. No remote video is opened from the home page.
     /// Lazily fills WebDAV metadata for an old history record without opening
-    /// the video. Used by the home rail after an upgrade.
+    /// the video. Used by the home rail after an upgrade. No user action
+    /// triggers it, so a denied Keychain lookup never opens the system dialog.
     func loadRecentMetadata(for record: PlaybackRecord) async -> DirectoryMetadata? {
         guard record.sourceKind == "webdav",
               let sourceID = record.sourceID,
               let path = record.remotePath,
               let source = sources.first(where: { $0.id == sourceID }),
-              let client = webdavClient(for: source) else { return nil }
+              let client = webdavClient(for: source, prompting: false) else { return nil }
         let directory = (path as NSString).deletingLastPathComponent
         let key = "\(sourceID)|\(directory)|\(MetadataLanguage.current().identifier)"
         if let cached = directoryMetadataCache[key] { return cached }
@@ -391,7 +389,14 @@ final class AppModel: ObservableObject {
         return await loadDirectoryMetadata(source: source, path: directory, entries: entries)
     }
 
-    func recentThumbnailURL(for record: PlaybackRecord) async -> URL? {
+    /// Thumbnail for a home history card. Server Jellyfin stills are preferred;
+    /// WebDAV uses the matched episode still, then (with `captureFrame`) the
+    /// episode's own frame captured on first use — the same picture the season
+    /// page shows — then the work poster; local uses a frame cached during
+    /// playback. Without `captureFrame` nothing is read from the video, so a
+    /// card can show its poster at once and swap in the frame later. A missing
+    /// WebDAV credential yields no frame instead of a prompt.
+    func recentThumbnailURL(for record: PlaybackRecord, captureFrame: Bool = true) async -> URL? {
         switch record.sourceKind {
         case "jellyfin", "emby":
             guard let sourceID = record.sourceID,
@@ -409,14 +414,30 @@ final class AppModel: ObservableObject {
             if metadata == nil {
                 metadata = await metadataService().cachedMetadata(sourceID: sourceID, directoryPath: directory)
             }
-            guard let metadata else { return nil }
             let parsed = VideoNaming.parse(fileName: (path as NSString).lastPathComponent, parentFolder: directory)
             if let season = parsed.season, let episode = parsed.episode,
-               let found = metadata.episode(season: season, number: episode),
+               let found = metadata?.episode(season: season, number: episode),
                let still = found.stillURL {
                 return URL(string: still)
             }
-            if let poster = metadata.work(for: path).posterURL {
+            // No still from the metadata service: the episode's own frame, as
+            // the season page captures it, before the work poster. The poster
+            // is portrait and every episode of a season would share it.
+            if captureFrame,
+               let source = sources.first(where: { $0.id == sourceID }),
+               let client = webdavClient(for: source, prompting: false) {
+                let entry = RemoteEntry(
+                    path: path,
+                    name: (path as NSString).lastPathComponent,
+                    url: client.url(for: path),
+                    isDirectory: false,
+                    size: record.fileSize
+                )
+                if let frame = await episodeThumbnail(for: entry, source: source) {
+                    return frame
+                }
+            }
+            if let poster = metadata?.work(for: path).posterURL {
                 return URL(string: poster)
             }
             return nil
@@ -574,17 +595,20 @@ final class AppModel: ObservableObject {
         webdavClient(for: source)
     }
 
-    func password(for source: WebDAVSource) -> String? {
+    /// `prompting: false` is for reads that no user action triggered (home
+    /// rail thumbnails): a denied Keychain lookup then only explains itself and
+    /// never opens the blocking system dialog.
+    func password(for source: WebDAVSource, prompting: Bool = true) -> String? {
         if let override = ProcessInfo.processInfo.environment["OPENFUSE_WEBDAV_PASSWORD"], !override.isEmpty {
             return override
         }
-        return credential(account: source.id, service: CredentialStore.service)
+        return credential(account: source.id, service: CredentialStore.service, prompting: prompting)
     }
 
     /// Reads a source credential without ever freezing the UI behind a Keychain
     /// dialog. The first denied lookup explains what to do; the next user action
     /// retries with the system dialog enabled (where "Always Allow" is offered).
-    private func credential(account: String, service: String) -> String? {
+    private func credential(account: String, service: String, prompting: Bool = true) -> String? {
         switch CredentialStore.loadDetailed(account: account, service: service, interactive: false) {
         case .found(let value):
             lastKeychainDenial = nil
@@ -593,7 +617,7 @@ final class AppModel: ObservableObject {
             lastKeychainDenial = nil
             return nil
         case .needsAuthorization:
-            if keychainPromptedAccounts.contains(account) {
+            if prompting, keychainPromptedAccounts.contains(account) {
                 if let value = CredentialStore.loadInteractive(account: account, service: service) {
                     lastKeychainDenial = nil
                     return value
@@ -601,9 +625,13 @@ final class AppModel: ObservableObject {
                 lastKeychainDenial = (account, service)
                 return nil
             }
-            keychainPromptedAccounts.insert(account)
+            // Background reads (no user action) explain a denial once per
+            // source; a user action keeps getting the hint every time.
+            let firstDenial = keychainPromptedAccounts.insert(account).inserted
             lastKeychainDenial = (account, service)
-            showStatus("Keychain 需要授权访问此来源的凭据：请在系统弹窗中允许 OpenFuse，然后再次操作")
+            if prompting || firstDenial {
+                showStatus("Keychain 需要授权访问此来源的凭据：请在系统弹窗中允许 OpenFuse，然后再次操作")
+            }
             return nil
         }
     }
@@ -627,8 +655,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func webdavClient(for source: WebDAVSource) -> WebDAVClient? {
-        guard let password = password(for: source) else { return nil }
+    func webdavClient(for source: WebDAVSource, prompting: Bool = true) -> WebDAVClient? {
+        guard let password = password(for: source, prompting: prompting) else { return nil }
         return WebDAVClient(source: source, password: password)
     }
 
@@ -643,6 +671,30 @@ final class AppModel: ObservableObject {
         }
         return loader
     }()
+
+    /// Per-episode frames for WebDAV season pages and home cards (Jellyfin's
+    /// "Screen Grabber" step, done in the app). Cached under the support
+    /// directory; the scratch directory is where libmpv writes a frame before
+    /// it is moved into the cache.
+    lazy var episodeThumbnails: EpisodeThumbnailProvider = {
+        let scratch = ProcessInfo.processInfo.environment["OPENFUSE_EPISODE_THUMB_DIR"]
+            .map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? FileManager.default.temporaryDirectory
+                .appendingPathComponent("OpenFuseEpisodeFrames", isDirectory: true)
+        return EpisodeThumbnailProvider(
+            directory: supportDirectory.appendingPathComponent("EpisodeThumbnails", isDirectory: true),
+            scratchDirectory: scratch
+        )
+    }()
+
+    /// Frame for one remote episode, or nil when it cannot be captured (no
+    /// credential, unreadable file). Reads the credential without ever opening
+    /// the Keychain dialog, because no user action triggers this.
+    func episodeThumbnail(for entry: RemoteEntry, source: WebDAVSource) async -> URL? {
+        await episodeThumbnails.thumbnail(
+            for: entry, source: source, password: password(for: source, prompting: false)
+        )
+    }
 
     /// A picture URL that sits under a WebDAV source's base URL belongs to
     /// that source and needs its Basic auth, exactly like the listing does.

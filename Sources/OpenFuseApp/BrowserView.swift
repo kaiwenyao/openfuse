@@ -450,28 +450,15 @@ struct WebDAVBrowserView: View {
     /// Shown while an episode picture loads or when it cannot: the episode
     /// number, so a season strip is still readable with no network at all.
     private func stillPlaceholder(for entry: RemoteEntry) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 8).fill(Theme.elevated)
-            let parsed = VideoNaming.parse(fileName: entry.name, parentFolder: currentPath)
-            if let number = parsed.episode {
-                Text(String(format: "%02d", number))
-                    .font(.system(size: 26, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Theme.secondary.opacity(0.85))
-            } else {
-                Image(systemName: "film.fill").foregroundStyle(Theme.secondary)
-            }
-        }
+        let parsed = VideoNaming.parse(fileName: entry.name, parentFolder: currentPath)
+        return EpisodeStripCard.placeholder(episodeNumber: parsed.episode)
     }
 
-    /// Episode still first, then the work poster, then the number placeholder.
-    private func stillCandidates(for entry: RemoteEntry) -> [URL] {
-        let parsed = VideoNaming.parse(fileName: entry.name, parentFolder: currentPath)
-        let found = parsed.season.flatMap { season in
-            parsed.episode.flatMap { directoryMetadata?.episode(season: season, number: $0) }
-        }
-        return [found?.stillURL, directoryMetadata?.work.posterURL]
-            .compactMap { $0 }
-            .compactMap(URL.init(string:))
+    /// A picture that sits next to the episode and names it (Jellyfin's
+    /// `S01E01-thumb.jpg` or `S01E01.jpg`): the listing already holds it, so
+    /// this costs no request and wins over every other source.
+    private func localEpisodePicture(for entry: RemoteEntry) -> URL? {
+        EpisodeThumbPolicy.sidecar(for: entry, among: entries)?.url
     }
 
     private func ratingChips(_ ratings: [String]) -> some View {
@@ -510,27 +497,19 @@ struct WebDAVBrowserView: View {
     private func episodeCard(_ entry: RemoteEntry, metadata: DirectoryMetadata) -> some View {
         let parsed = VideoNaming.parse(fileName: entry.name, parentFolder: currentPath)
         let found = parsed.season.flatMap { season in parsed.episode.flatMap { metadata.episode(season: season, number: $0) } }
-        let selected = entry.path == selectedEpisodePath
-        return Button {
+        return EpisodeStripCard(
+            source: source,
+            entry: entry,
+            title: found.map { "\($0.label) — \($0.title)" } ?? entry.name,
+            isSelected: entry.path == selectedEpisodePath,
+            localPicture: localEpisodePicture(for: entry),
+            still: found?.stillURL.flatMap(URL.init(string:)),
+            poster: metadata.work.posterURL.flatMap(URL.init(string:)),
+            episodeNumber: parsed.episode
+        ) {
             selectedEpisodePath = entry.path
             model.setWebDAVEpisodeSelection(entry.path, for: source)
-        } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                RemoteImage(candidates: stillCandidates(for: entry), maxPixelSize: 256) {
-                    stillPlaceholder(for: entry)
-                }
-                .frame(width: 168, height: 94)
-                .clipShape(RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).stroke(selected ? Theme.accent : .clear, lineWidth: 2))
-                Text(found.map { "\($0.label) — \($0.title)" } ?? entry.name)
-                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
-                    .foregroundStyle(selected ? Theme.accent : Theme.text)
-                    .lineLimit(1)
-            }
-            .frame(width: 168)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
     }
 
     private func play(_ entry: RemoteEntry) async {
@@ -610,9 +589,11 @@ struct WebDAVBrowserView: View {
             }
         } label: {
             HStack(spacing: 12) {
-                if entry.isPlayableVideo, let episode = metadataEpisode(for: entry),
-                   let still = episode.stillURL ?? directoryMetadata?.work.posterURL {
-                    RemoteImage(url: URL(string: still), maxPixelSize: 128) {
+                if entry.isPlayableVideo, let episode = metadataEpisode(for: entry) {
+                    RemoteImage(candidates: [localEpisodePicture(for: entry),
+                                             episode.stillURL.flatMap(URL.init(string:)),
+                                             directoryMetadata?.work.posterURL.flatMap(URL.init(string:))]
+                                .compactMap { $0 }, maxPixelSize: 128) {
                         RoundedRectangle(cornerRadius: 5).fill(Theme.elevated)
                     }
                     .frame(width: 80, height: 45)
@@ -814,10 +795,11 @@ struct WebDAVBrowserView: View {
                                 .font(.system(size: 30, weight: .regular))
                                 .foregroundStyle(Theme.accent.opacity(0.78))
                         }
-                    } else if let episode = metadataEpisode(for: entry),
-                              let still = episode.stillURL ?? directoryMetadata?.work.posterURL,
-                              let url = URL(string: still) {
-                        RemoteImage(url: url, maxPixelSize: 256) {
+                    } else if metadataEpisode(for: entry) != nil {
+                        RemoteImage(candidates: [localEpisodePicture(for: entry),
+                                                 metadataEpisode(for: entry)?.stillURL.flatMap(URL.init(string:)),
+                                                 directoryMetadata?.work.posterURL.flatMap(URL.init(string:))]
+                                        .compactMap { $0 }, maxPixelSize: 256) {
                             ZStack {
                                 Theme.elevated
                                 Image(systemName: "film").font(.system(size: 26)).foregroundStyle(Theme.secondary)
@@ -933,6 +915,89 @@ struct OverviewLanguageHint: View {
             Text(text)
                 .font(.system(size: 10.5))
                 .foregroundStyle(Theme.secondary)
+        }
+    }
+}
+
+/// One episode of the season strip. The picture follows Jellyfin's order: a
+/// same-folder picture named after the episode, the metadata still, a frame
+/// captured from the video, then the work poster. While the frame is being
+/// captured the number placeholder stays with a spinner; the poster only
+/// appears once capturing has failed, so a season never shows twelve copies
+/// of the poster while the frames are still on their way.
+private struct EpisodeStripCard: View {
+    @EnvironmentObject private var model: AppModel
+    let source: WebDAVSource
+    let entry: RemoteEntry
+    let title: String
+    let isSelected: Bool
+    let localPicture: URL?
+    let still: URL?
+    let poster: URL?
+    let episodeNumber: Int?
+    let onSelect: () -> Void
+
+    @State private var frameURL: URL?
+    @State private var frameFailed = false
+    @State private var isCapturing = false
+
+    private var candidates: [URL] {
+        if let localPicture { return [localPicture] }
+        if let still { return [still] }
+        if let frameURL { return [frameURL] }
+        if frameFailed, let poster { return [poster] }
+        return []
+    }
+
+    var body: some View {
+        Button(action: onSelect) {
+            VStack(alignment: .leading, spacing: 5) {
+                ZStack {
+                    RemoteImage(candidates: candidates, maxPixelSize: 256) {
+                        Self.placeholder(episodeNumber: episodeNumber)
+                    }
+                    if isCapturing {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                .frame(width: 168, height: 94)
+                .clipShape(RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).stroke(isSelected ? Theme.accent : .clear, lineWidth: 2))
+                Text(title)
+                    .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? Theme.accent : Theme.text)
+                    .lineLimit(1)
+            }
+            .frame(width: 168)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .task(id: entry.path) { await captureFrameIfNeeded() }
+    }
+
+    /// Only visible cards reach this (the strip is lazy), and only those
+    /// without any picture of their own open the video.
+    private func captureFrameIfNeeded() async {
+        guard localPicture == nil, still == nil, frameURL == nil, !frameFailed else { return }
+        isCapturing = true
+        frameURL = await model.episodeThumbnail(for: entry, source: source)
+        isCapturing = false
+        if frameURL == nil {
+            frameFailed = true
+        }
+    }
+
+    /// The episode number, so a strip is still readable with no network at all.
+    static func placeholder(episodeNumber: Int?) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8).fill(Theme.elevated)
+            if let episodeNumber {
+                Text(String(format: "%02d", episodeNumber))
+                    .font(.system(size: 26, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Theme.secondary.opacity(0.85))
+            } else {
+                Image(systemName: "film.fill").foregroundStyle(Theme.secondary)
+            }
         }
     }
 }

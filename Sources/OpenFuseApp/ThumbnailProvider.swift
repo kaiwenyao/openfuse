@@ -322,53 +322,24 @@ final class ThumbnailProvider {
         requests: RequestBox,
         requestID: Int
     ) -> Data? {
-        let fm = FileManager.default
-        try? fm.createDirectory(at: outputDir, withIntermediateDirectories: true)
-        removePNGs(in: outputDir)
-
         if box.engine == nil {
             box.engine = MPVEngine(httpHeaders: config.headers, thumbnailOutput: outputDir)
         }
         guard let engine = box.engine else { return nil }
         guard requests.isCurrent(requestID) else { return nil }
 
-        engine.setProperty("start", String(format: "%.3f", start))
-        engine.load(url: config.url)
-        engine.play()
-
         // Local seeks finish in a few hundred ms; a remote seek has to fetch a
         // new range first, so allow more time. Hovering never waits on this
         // queue synchronously: the UI shows a spinner until the image arrives.
         let timeout: TimeInterval = config.url.isFileURL ? 2.5 : 8.0
-        let deadline = Date().addingTimeInterval(timeout)
-        var lastSize = -1
-
-        while Date() < deadline {
-            if !requests.isCurrent(requestID) { return nil }
-            if let file = pngFiles(in: outputDir).first {
-                let size = (try? fm.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
-                if size > 0, size == lastSize {
-                    return try? Data(contentsOf: file)
-                }
-                lastSize = size
-            }
-            Thread.sleep(forTimeInterval: 0.05)
-        }
-        return nil
-    }
-
-    nonisolated private static func pngFiles(in outputDir: URL) -> [URL] {
-        let files = (try? FileManager.default.contentsOfDirectory(
-            at: outputDir,
-            includingPropertiesForKeys: [.fileSizeKey],
-            options: [.skipsHiddenFiles]
-        )) ?? []
-        return files.filter { $0.pathExtension.lowercased() == "png" }.sorted { $0.path < $1.path }
-    }
-
-    nonisolated private static func removePNGs(in outputDir: URL) {
-        for file in pngFiles(in: outputDir) {
-            try? FileManager.default.removeItem(at: file)
-        }
+        return MPVFrameWriter.writeFrame(
+            engine: engine,
+            url: config.url,
+            start: String(format: "%.3f", start),
+            outputDirectory: outputDir,
+            extensions: ["png"],
+            timeout: timeout,
+            shouldAbort: { _ in !requests.isCurrent(requestID) }
+        )
     }
 }

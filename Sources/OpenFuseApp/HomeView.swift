@@ -424,6 +424,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if arguments.contains("--webdav-browse-saved") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 if let source = model.sources.first {
+                    // Same deep-start hook as the `--webdav-url` branch, so a
+                    // saved source's season folder can be opened directly.
+                    if let startPath = self.value(after: "--webdav-browse-path", in: arguments) {
+                        model.setWebDAVPath(RemotePath.stack(startPath), for: source)
+                    }
                     model.browse(source)
                 }
                 self.scheduleAutomation(model: model, arguments: arguments, reopen: {})
@@ -1204,16 +1209,34 @@ struct HomeView: View {
             }
         }
         .task(id: visibleRecent.map(\.id).joined(separator: "|")) {
-            var loaded: [String: URL] = [:]
-            for record in visibleRecent {
-                if let url = await model.recentThumbnailURL(for: record) {
-                    loaded[record.id] = url
-                } else if await model.loadRecentMetadata(for: record) != nil,
-                          let url = await model.recentThumbnailURL(for: record) {
-                    loaded[record.id] = url
+            // One task per card, and each card updates on its own: a capture on
+            // a slow source must not hold back pictures that are already here.
+            // Pass one is whatever needs no video (still, poster, local frame);
+            // pass two captures the episode's own frame and swaps it in.
+            await withTaskGroup(of: (String, URL?).self) { group in
+                for record in visibleRecent {
+                    group.addTask { @MainActor in
+                        var url = await model.recentThumbnailURL(for: record, captureFrame: false)
+                        if url == nil, await model.loadRecentMetadata(for: record) != nil {
+                            url = await model.recentThumbnailURL(for: record, captureFrame: false)
+                        }
+                        return (record.id, url)
+                    }
+                }
+                for await (id, url) in group {
+                    if let url { recentThumbnails[id] = url }
                 }
             }
-            recentThumbnails = loaded
+            await withTaskGroup(of: (String, URL?).self) { group in
+                for record in visibleRecent where record.sourceKind == "webdav" {
+                    group.addTask { @MainActor in
+                        (record.id, await model.recentThumbnailURL(for: record))
+                    }
+                }
+                for await (id, url) in group {
+                    if let url { recentThumbnails[id] = url }
+                }
+            }
         }
         .sheet(isPresented: $showAllHistory) {
             RecentHistorySheet(records: ContinueWatching.history(model.recent)) { record in
@@ -1655,51 +1678,57 @@ struct MediaCard: View {
 
     var body: some View {
         Button(action: onOpen) {
-            VStack(alignment: .leading, spacing: 10) {
-                ZStack(alignment: .bottomLeading) {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(hue: hue, saturation: 0.45, brightness: 0.35),
-                                    Color(hue: hue + 0.08, saturation: 0.55, brightness: 0.18),
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                    if let thumbnailURL {
-                        RemoteImage(url: thumbnailURL, maxPixelSize: 512) {
-                            Color.clear
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipped()
-                    }
-                    LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .center, endPoint: .bottom)
-                    HStack {
-                        Spacer()
-                        Image(systemName: record.isFinished ? "checkmark.circle.fill" : "play.circle.fill")
-                            .font(.system(size: 38, weight: .regular))
-                            .foregroundStyle(.white.opacity(0.85))
-                            .padding(16)
-                    }
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(record.displayTitle ?? record.url.deletingPathExtension().lastPathComponent)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .padding(.trailing, 56)
-                        Text(record.isFinished
-                             ? "已看完"
-                             : [record.episodeLabel, "\(Timecode.short(record.position)) / \(Timecode.short(record.duration))"]
-                                .compactMap { $0 }.joined(separator: " · "))
-                            .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.75))
-                    }
-                    .padding(16)
-                }
+            // The 16:9 box is sized by a flexible colour, never by the picture:
+            // when the box wrapped the picture directly, a portrait poster
+            // stretched its card to 2:3 and the rail showed cards of different
+            // heights in one row.
+            Color.clear
                 .aspectRatio(16 / 9, contentMode: .fit)
+                .overlay {
+                    ZStack(alignment: .bottomLeading) {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color(hue: hue, saturation: 0.45, brightness: 0.35),
+                                        Color(hue: hue + 0.08, saturation: 0.55, brightness: 0.18),
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                        if let thumbnailURL {
+                            RemoteImage(url: thumbnailURL, maxPixelSize: 512) {
+                                Color.clear
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .clipped()
+                        }
+                        LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .center, endPoint: .bottom)
+                        HStack {
+                            Spacer()
+                            Image(systemName: record.isFinished ? "checkmark.circle.fill" : "play.circle.fill")
+                                .font(.system(size: 38, weight: .regular))
+                                .foregroundStyle(.white.opacity(0.85))
+                                .padding(16)
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(record.displayTitle ?? record.url.deletingPathExtension().lastPathComponent)
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                                .padding(.trailing, 56)
+                            Text(record.isFinished
+                                 ? "已看完"
+                                 : [record.episodeLabel, "\(Timecode.short(record.position)) / \(Timecode.short(record.duration))"]
+                                    .compactMap { $0 }.joined(separator: " · "))
+                                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.75))
+                        }
+                        .padding(16)
+                    }
+                }
                 .overlay(alignment: .bottom) {
                     GeometryReader { geometry in
                         ZStack(alignment: .leading) {
@@ -1722,7 +1751,6 @@ struct MediaCard: View {
                         .padding(12)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
         }
         .buttonStyle(.plain)
         .contextMenu {
