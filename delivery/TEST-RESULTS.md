@@ -1,5 +1,16 @@
 # OpenFuse macOS 交付验证
 
+## 0.9.15 单集简介
+
+- 构建提交 `a0ee20b`，Apple Silicon，验证环境为 macOS 27.2.1。
+- `swift test` 通过 256 项（原有 227 项，新增 `WikipediaEpisodeList` 13 项、`EpisodeMetadataMerge` 14 项、缓存版本 1 项），0 失败，2 项实网用例按设计跳过；发布前以 `OPENFUSE_LIVE_METADATA=1` 实际执行两项实网用例均通过（30 s）：zh-Hans《Person of Interest》S01 23 集、S02 22 集全部中文集名与简介，en / ko 为 TVmaze 英文，ja《Yosuga no Sora》为 Bangumi 日文。ZIP 完整性、SHA-256、解包应用签名及安装脚本语法检查均通过，`otool -L` 检查可执行文件和 51 个内置动态库，没有指向 Homebrew 的依赖。
+- 新增 `Scripts/run-season-overviews.sh` 通过（35 项）：本地 WebDAV 两部剧三季 + `Tools/public_metadata_fixture.py` 冒充 TVmaze / zh.wikipedia / Bangumi，六次运行——zh-Hans S01：E01/E02 中文集名与简介（繁体「開端」转「开端」），E03「审判」中文集名、英文简介并记为 `en`，剧照未动；选中第一张卡后「当前选集」显示该集中文简介；291 字的总简介由 `OPENFUSE_EXPAND_OVERVIEW` 展开。S02 走同一路径两集均中文。无列表剧在 zh-Hans 下保持英文并记为 `en`，页面提示「暂无简体中文简介，显示 English 资料」。en 保持 TVmaze 英文并展开长简介。重进 S01：五个缓存文件均带 `resolverVersion: 2`，TVmaze 搜索次数 4 → 4，缓存条目仍含中文简介。zh-Hant 保持繁体「開端」。截图 `screenshots/26-season-overview-expanded.png`、`27-season-english-fallback.png`、`28-season-english.png`。
+- 解包应用（`/tmp` 下离线安装的副本）连接同一夹具打开 S01：E01 中文、E03 英文回退，选中第三张卡显示其简介，总简介展开——与开发构建一致。
+- 回归：`run-webdav-browser.sh`、`run-webdav-metadata.sh`、`run-grid-alignment.sh`、`run-episode-thumbs.sh`、`run-image-loading.sh`、`run-jellyfin-macos.sh` 通过。`run-library-acceptance.sh`（「jellyfin movie versions missing」）与 `run-plex-browser.sh`（「plex detail subtitle plex-stream:401:2」「plex external subtitle missing」）在未改动的基线 `e25324a` 上失败项相同，为既有问题（见 0.9.12 / 0.9.14）。
+- 离线安装 `--app OpenFuse-macos.zip --prefix /tmp/openfuse-install-0915 --no-launch --sign adhoc`：成功，版本 `0.9.15`（`a0ee20b`），`codesign --verify --deep --strict` 通过，临时目录已删除。`releases/latest/download` 的三个文件与本地一致。
+- 未验证：没有在真实 OpenList → 百度网盘目录上重新截图（资料部分由本地夹具提供，浏览与资料路径相同）；法语信息框布局只在合成样本上验证了带 Synopsis 子节的读取；「展开 / 收起」按钮本身的鼠标点击需手动看一眼（验收用 `OPENFUSE_EXPAND_OVERVIEW` 触发同一状态）。
+- SHA-256 为 `d32470eccb0a387a7ad537645740134b329d78f2eb4c1289e1ef16b5e323662d`。
+
 ## 0.9.14 体验打磨
 
 - 构建提交 `339512f`，Apple Silicon，验证环境为 macOS 27.2.1。
