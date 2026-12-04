@@ -4,6 +4,8 @@
 
 更新：2026-12-04。基线 Infuse 8.5.10。
 
+0.9.14 打磨 macOS 上手路径：播放器传输行加入上一集 / 下一集，`⇧←` / `⇧→` 只在有相邻集时换集；浏览记住网格或列表，默认藏起非媒体文件；添加来源后直接进入浏览；`⌘,` 打开设置；移除来源前确认。只改 macOS。[记录](0.9.14-UX-POLISH.md) · [PR #9](https://github.com/kaiwenyao/openfuse/pull/9)
+
 0.9.13 播放悬浮窗改为短暂出现：打开时闪现 1 秒，光标或键盘活动后空闲 1.5 秒隐藏，暂停不再钉住面板；光标离开画面立即隐藏，面板隐藏时光标一起隐藏，VoiceOver 运行时不自动隐藏（对齐 Infuse 8.5.10）。[修复与验证记录](0.9.13-CHROME-AUTO-HIDE.md) · [PR #8](https://github.com/kaiwenyao/openfuse/pull/8)
 
 0.9.12 修复网格卡片两行标题错位：文件页、Jellyfin 直连浏览、媒体库海报和 Plex 浏览的卡片标题固定按两行占位，折行的长名称不再把自己的缩略图顶上去、把副标题压下来；`GridItem` 按顶边对齐兜底。[修复与验证记录](0.9.12-GRID-ALIGNMENT.md) · [PR #7](https://github.com/kaiwenyao/openfuse/pull/7)
