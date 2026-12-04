@@ -1,5 +1,17 @@
 # OpenFuse macOS 交付验证
 
+## 0.9.11 每集缩略图与首页排版
+
+- 构建提交 `2f54457`，Apple Silicon，验证环境为 macOS 27.2.1。
+- `swift test` 通过 213 项（207 项原有 + 6 项新增），0 失败，1 项实网用例按设计跳过。ZIP 完整性、SHA-256、解包应用签名及安装脚本语法检查均通过，`otool -L` 检查可执行文件和 51 个内置动态库，没有指向 Homebrew 的依赖。
+- 解包应用播放本地 HEVC MKV 样片：3 秒处报告位置 2.333 秒、`videoSync` 为 `audio`，生成 2360 × 1520 截图。
+- 开发构建上的 `Scripts/run-episode-thumbs.sh` 全部通过：离线资料下 `示例剧.S01E01-thumb.jpg` 直接显示且不截图，S01E02 / S01E03 各截图一次（140 / 298 ms），4 KB 的假 `.mkv` 截图失败后回退作品海报，二次进入两张帧全部命中磁盘；首页一条 WebDAV 记录从磁盘命中同一帧，逐像素比较两张卡片顶边和底边相同。
+- 真实 OpenList → 百度网盘来源《Yosuga no Sora》Season 01：可见 7 张卡片各不相同，均为各集 10% 处画面，截图耗时 4.6–22.8 秒（串行，网盘限速），之后读磁盘；首页用本机播放记录截图，4 张卡片同为 16:9、顶边对齐，Yosuga no Sora 卡片显示截取的剧集画面。
+- 回归：`run-image-loading.sh` 通过；`run-thumbnail-preview.sh` 的 WebDAV 悬停、磁盘缓存与基准通过，本地 / 全屏两段合成悬停与 `main` 结果相同（均未触发）。
+- 离线安装 `--app OpenFuse-macos.zip --prefix /tmp/openfuse-install-0911 --no-launch --sign adhoc`：成功，版本 `0.9.11`，`codesign --verify --deep --strict` 通过，临时目录已删除。
+- 未验证：真实来源「第二次进入命中磁盘」的截图（开发构建读取 Keychain 被授权对话框挡住，该路径由验收脚本覆盖）；开发构建读不到 Jellyfin token，首页截图里 Jellyfin 记录没有服务器图片；不可 seek 的流改取第 10 秒的逻辑没有实测。
+- SHA-256 为 `736a4d3d1c2a8db69521f2f3af8d506df66dd4d995947dcb7f0fbe7047568fd2`。
+
 ## 0.9.10 影视资料语言设置
 
 - 构建提交 `2df3e17`，Apple Silicon，验证环境为 macOS 27.2.1。
