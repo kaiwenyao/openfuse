@@ -1,5 +1,16 @@
 # OpenFuse macOS 交付验证
 
+## 0.9.14 体验打磨
+
+- 构建提交 `339512f`，Apple Silicon，验证环境为 macOS 27.2.1。
+- `swift test` 通过 227 项（原有 213 项，新增 `PlayerKeyAction` 10 项、`BrowserEntryVisibility` 4 项），0 失败，1 项实网用例按设计跳过。ZIP 完整性、SHA-256、解包应用签名及安装脚本语法检查均通过，`otool -L` 检查可执行文件和 51 个内置动态库，没有指向 Homebrew 的依赖。
+- 新增 `Scripts/run-ux-polish.sh` 通过：季目录第一集 `canPlayNextEpisode=true`、`canPlayPreviousEpisode=false`；`⇧→` 打开下一集；单文件 `⇧→` 后文件不变、进度停在约 3.7 秒；6 个目录条目默认可见 2 个，打开「显示其他文件」后可见 6 个，列表布局被记住；添加 WebDAV / Jellyfin 后路由为 `browser` / `jellyfinBrowser`；Esc 关闭添加来源表单。截图 `screenshots/19-transport.png`、`20-browser-hidden.png`、`21-list-hover.png`、`22-grid-hover.png`、`23-empty-home.png`、`24-empty-library.png`、`25-about.png`。
+- 解包应用播放本地 HEVC MKV 样片：约 4 秒处报告位置 3.5 秒、`videoSync` 为 `audio`。
+- 回归：`run-grid-alignment.sh`、`run-webdav-browser.sh` 通过。`run-chrome-auto-hide.sh`、`run-player-interactions.sh`、`run-episode-switch-pause.sh`、`run-jellyfin-macos.sh` 需要 System Events 投递按键或移动指针，当前环境不允许（osascript 1002），脚本在投递处退出。`run-library-acceptance.sh` 的版本数量断言在内容指纹去重之后已经对不上，Jellyfin 扫描也不再单独请求 PlaybackInfo，与这次界面改动无关。
+- 离线安装 `--app OpenFuse-macos.zip --prefix /tmp/openfuse-install-0914 --no-launch --sign adhoc`：成功，版本 `0.9.14`（`339512f`），`codesign --verify --deep --strict` 通过，临时目录已删除。
+- 未验证：卡片悬停的动画和「减少动态效果」需要手动看一眼；真实来源（OpenList / Jellyfin）没有重跑。
+- SHA-256 为 `899d912f37e5d8b846c6dbb2f1f656dd3792accc4b607a76f8ed57ce43df827f`。
+
 ## 0.9.13 播放悬浮窗快速隐藏
 
 - 构建提交 `809e72c`，Apple Silicon，验证环境为 macOS 27.2.1。

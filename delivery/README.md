@@ -1,6 +1,6 @@
-# OpenFuse 0.9.13 · macOS 交付包
+# OpenFuse 0.9.14 · macOS 交付包
 
-本版把播放器的悬浮控制面板改成短暂出现：打开视频时只闪现约 1 秒就隐藏，移动光标立即出现，静止约 1.5 秒后再次隐藏，光标移出画面则立即隐藏；暂停时面板同样会隐藏，面板隐藏时光标一起隐藏。做法对齐 Infuse，悬停面板、字幕弹层、拖动时间轴和键盘操作期间仍然保持显示，VoiceOver 运行时不会自动隐藏。[修复与验证记录](../Docs/0.9.13-CHROME-AUTO-HIDE.md)
+本版打磨 macOS 的日常路径：播放器传输行是上一集、快退、播放、快进和下一集，`⇧←` / `⇧→` 只在有相邻集时换集；浏览记住网格或列表，默认藏起字幕和图片等非媒体文件；添加 WebDAV 或 Jellyfin 后直接进入该来源；`⌘,` 打开设置。移除来源前会确认，不会删除服务器上的文件。[记录](../Docs/0.9.14-UX-POLISH.md)
 
 ## 安装
 
@@ -18,8 +18,8 @@ bash install-openfuse-macos.sh --app OpenFuse-macos.zip
 
 | 路径 | 说明 |
 | --- | --- |
-| `OpenFuse-macos.zip` | Apple Silicon 自包含应用。版本为 `0.9.13`，构建提交为 `809e72c`。 |
-| `OpenFuse-macos.zip.sha256` | `9f36df5abd907e2ffd4f29a2ac73130a1bc458bc3bc6dad0f4d01f052dc9347c` |
+| `OpenFuse-macos.zip` | Apple Silicon 自包含应用。版本为 `0.9.14`，构建提交为 `339512f`。 |
+| `OpenFuse-macos.zip.sha256` | `899d912f37e5d8b846c6dbb2f1f656dd3792accc4b607a76f8ed57ce43df827f` |
 | `install-openfuse-macos.sh` | 安装和升级脚本 |
-| `TEST-RESULTS.md` | 0.9.13 安装包验收及历史测试结果 |
+| `TEST-RESULTS.md` | 0.9.14 安装包验收及历史测试结果 |
 | `screenshots/`、`recording/`、`evidence/` | 0.9.2 界面改版的历史截图、录屏与运行时报告 |
