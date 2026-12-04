@@ -1,5 +1,15 @@
 # OpenFuse macOS 交付验证
 
+## 0.9.10 影视资料语言设置
+
+- 构建提交 `2df3e17`，Apple Silicon，验证环境为 macOS 27.2.1。
+- `swift test` 通过 207 项（194 项原有 + 13 项新增），0 失败，1 项实网用例按设计跳过；单独以 `OPENFUSE_LIVE_METADATA=1` 运行该用例通过。ZIP 完整性、SHA-256、解包应用签名及安装脚本语法检查均通过，`otool -L` 检查可执行文件和 51 个内置动态库，没有指向 Homebrew 的依赖。
+- 解包应用播放本地 MP4 样片：3 秒处报告位置 2.458 秒、`videoSync` 为 `audio`，生成 2360 × 1520 截图。
+- 解包应用连接本地 WebDAV 夹具（`Shows/Yosuga no Sora/Season 01` 下两个占位 mkv，无 NFO，资料全部来自真实 Wikipedia / Bangumi），语言值用参数域 `-openfuse.metadataLanguage` 注入：`zh-Hans` 下 `metadata.json` 为「缘之空」、`overviewLanguage: zh-Hans`、简介来自 Bangumi 中文摘要、集名「悠远的记忆」「瑛好难为情」，页面无提示行；`en` 下为 `Yosuga no Sora` / `en`；`ko` 下 `overviewLanguage: en`，英文简介下方显示「暂无한국어简介，显示 English 资料」。隔离目录的 `MetadataCache/` 同时存在 `-en-`、`-ko-`、`-zh-Hans-` 三个条目。
+- 离线安装 `--app OpenFuse-macos.zip --prefix /tmp/openfuse-install-0910 --no-launch --sign adhoc`：成功，版本 `0.9.10`，`codesign --verify --deep --strict` 通过，临时目录已删除。
+- 未验证：没有在真实 OpenList 上操作；设置里的 Picker 没有用鼠标点选（语言值与设置界面写入同一个 `UserDefaults` 键）。
+- SHA-256 为 `ccc1cf0e2637ca061099d62bf4da65fd505b2001760cfcb51e4db3cc9207fc22`。
+
 ## 0.9.9 资料图片优化
 
 - 构建提交 `3fa7720`，Apple Silicon，验证环境为 macOS 27.2.1。
