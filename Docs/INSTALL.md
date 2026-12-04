@@ -22,8 +22,3 @@ bash install-openfuse-macos.sh --app OpenFuse-macos.zip
 - 其他参数：`--prefix DIR`、`--release TAG`、`--reset-identity`、`--uninstall`、`--no-launch`、`--lang en|zh-CN`。
 - OpenFuse 不需要辅助功能、输入监控或屏幕录制权限；凭据保存在登录钥匙串。
 - 应用数据（来源、观看记录、媒体库索引）在 `~/Library/Application Support/OpenFuse`，升级与卸载都不会删除。
-
-## iPhone / iPad
-
-真机安装与 7 天续签命令、免费 Apple 账户的前置步骤见
-[INSTALL-MAC-IOS.md](INSTALL-MAC-IOS.md) 第二节。
