@@ -1,5 +1,14 @@
 # OpenFuse macOS 交付验证
 
+## 0.9.9 资料图片优化
+
+- 构建提交 `3fa7720`，Apple Silicon，验证环境为 macOS 27.2.1。
+- `swift test` 通过 194 项（182 项原有 + 12 项新增）。ZIP 完整性、SHA-256、解包应用签名及安装脚本语法检查均通过，`otool -L` 未发现指向 Homebrew 的依赖。
+- 在解包后的发布应用上重跑 `Scripts/run-image-loading.sh` 的五轮：季详情页海报来自 NFO 相对路径 `poster.jpg`（WebDAV 鉴权下载，约 54 ms），两集剧集图来自 TMDB 夹具；二次进入三张图全部命中磁盘；离线时 `metadata.json` 为 `networkFailure` 且 `MetadataCache` 不落盘，页面显示失败提示与「重试」，NFO 海报仍在，剧集卡回退到作品海报；恢复在线后同一目录重新解析为 `matched`；`tvshow.nfo` 指向不存在的图片时 404 不重试，海报为纯色占位，剧集卡显示集号。
+- 回归：`run-webdav-metadata.sh`、`run-close-return-route.sh` 通过。`run-plex-browser.sh` 在 `main` 与本版失败项相同（Plex 字幕选择），与本轮无关。
+- 未验证：没有在真实 OpenList 上重跑截图里的目录；Jellyfin / Plex 真实服务器的图片只验证了代码路径。
+- SHA-256 为 `fb7e95d1255eaeb006a87ce40b03f9723c7cf9102fd07ece5ac01d095eda3505`。
+
 ## 0.9.8 Jellyfin 添加入口
 
 - 构建提交 `1934829`，Apple Silicon，验证环境为 macOS 27.2.1。
