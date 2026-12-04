@@ -4,6 +4,8 @@
 
 更新：2026-12-04。基线 Infuse 8.5.10。
 
+0.9.15 所有剧集的总简介可展开阅读全文；WebDAV 季页「当前选集」与媒体库单集条目显示该集完整简介。单集标题与简介按所选语言补齐（维基百科分集列表、Bangumi 中/日文），每个字段独立回退到英文并注明；缓存带 resolverVersion，升级后自动重新获取。[记录](0.9.15-SEASON-OVERVIEWS.md) · [PR #10](https://github.com/kaiwenyao/openfuse/pull/10)
+
 0.9.14 打磨 macOS 上手路径：播放器传输行加入上一集 / 下一集，`⇧←` / `⇧→` 只在有相邻集时换集；浏览记住网格或列表，默认藏起非媒体文件；添加来源后直接进入浏览；`⌘,` 打开设置；移除来源前确认。只改 macOS。[记录](0.9.14-UX-POLISH.md) · [PR #9](https://github.com/kaiwenyao/openfuse/pull/9)
 
 0.9.13 播放悬浮窗改为短暂出现：打开时闪现 1 秒，光标或键盘活动后空闲 1.5 秒隐藏，暂停不再钉住面板；光标离开画面立即隐藏，面板隐藏时光标一起隐藏，VoiceOver 运行时不自动隐藏（对齐 Infuse 8.5.10）。[修复与验证记录](0.9.13-CHROME-AUTO-HIDE.md) · [PR #8](https://github.com/kaiwenyao/openfuse/pull/8)

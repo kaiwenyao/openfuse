@@ -43,7 +43,8 @@ OpenFuse 把分散在网盘、NAS 和媒体服务器里的电影与剧集，整�
 ### 影视资料
 
 - **无需配置。** 依次使用目录里的 NFO 与海报、TVmaze、Wikipedia / Wikidata 和 Bangumi 的公开资料，不需要申请任何 API key。Jellyfin / Emby 直接使用服务器提供的资料。
-- **可选资料语言。** 支持跟随系统、简体中文、繁體中文、English、日本語、한국어、Français、Deutsch 和 Español，切换后已打开的页面会立即刷新。
+- **可选资料语言。** 支持跟随系统、简体中文、繁體中文、English、日本語、한국어、Français、Deutsch 和 Español，切换后已打开的页面会立即刷新。单集的标题和简介同样按所选语言补齐（维基百科分集列表、Bangumi），该语言没有时回退英文并在页面上注明。
+- **完整简介。** 作品与单集的简介都可以展开阅读全文，不再截断。
 
 ### 续播
 
@@ -91,7 +92,7 @@ curl -fL --proto '=https' --proto-redir '=https' \
 | 用途 | 命令 |
 | --- | --- |
 | 离线安装已下载的 ZIP | `bash install-openfuse-macos.sh --app OpenFuse-macos.zip` |
-| 安装指定版本 | `bash install-openfuse-macos.sh --release v0.9.14` |
+| 安装指定版本 | `bash install-openfuse-macos.sh --release v0.9.15` |
 | 安装到其他目录 | `bash install-openfuse-macos.sh --prefix ~/Applications` |
 | 卸载（保留来源和观看记录） | `bash install-openfuse-macos.sh --uninstall` |
 
@@ -132,7 +133,7 @@ curl -fL --proto '=https' --proto-redir '=https' \
 
 ## 最新版本
 
-**0.9.14**（2026-12-04）：播放器传输行可以直接换集，`⇧←` / `⇧→` 在有相邻集时切换；浏览记住网格或列表，并默认藏起非媒体文件。添加来源后直接进入浏览，`⌘,` 打开设置。
+**0.9.15**（2026-12-04）：所有剧集的总简介都可以展开阅读全文；WebDAV 季页的「当前选集」显示该集的完整简介，媒体库的单集条目同样可以展开。单集标题与简介按你在「设置 › 影视资料」选择的语言补齐（新增中文维基百科等分集列表，以及 Bangumi 的中/日文简介），该语言没有时回退英文并注明；升级后旧缓存会自动重新获取。
 
 完整的版本记录见 [CHANGELOG.md](CHANGELOG.md)。
 
