@@ -18,6 +18,9 @@ def ensure_images():
         "poster-inception.png": "0x1b3b4b",
         "still-got-1.png": "0x2f4f6f", "still-got-2.png": "0x405070",
         "still-got-10.png": "0x503060", "still-aot-13.png": "0x704020",
+        # 0.9.9 image-loading acceptance (示例剧 · WebDAV NFO).
+        "poster-sample.png": "0x3d6b4f", "still-sample-1.png": "0x6b4f3d",
+        "still-sample-2.png": "0x4f3d6b",
     }
     for name, color in specs.items():
         path = os.path.join(IMG_DIR, name)
@@ -50,6 +53,13 @@ DATA = {
             "external_ids": {"imdb_id": "tt0944947"},
             "seasons": [{"season_number": 1, "name": "第 1 季", "episode_count": 10, "poster_path": "/poster-got.png"}],
         },
+        9001: {
+            "id": 9001, "name": "示例剧 · WebDAV NFO", "overview": "图片加载验收用的示例剧集。",
+            "first_air_date": "2025-04-01", "poster_path": "/poster-sample.png",
+            "backdrop_path": "/still-sample-1.png", "vote_average": 7.5, "vote_count": 12,
+            "external_ids": {"imdb_id": "tt9001001"},
+            "seasons": [{"season_number": 1, "name": "第 1 季", "episode_count": 2, "poster_path": "/poster-sample.png"}],
+        },
         1429: {
             "id": 1429, "name": "进击的巨人", "overview": "人类与巨人的生存之战。",
             "first_air_date": "2013-04-07", "poster_path": "/poster-aot.png",
@@ -71,6 +81,10 @@ DATA = {
             (1, "Winter Is Coming", "奈德·史塔克面临来自南方的邀请。", "still-got-1.png", 8.0),
             (2, "The Kingsroad", "奈德带着女儿们南下，琼恩前往长城。", "still-got-2.png", 8.2),
             (10, "Fire and Blood", "龙妈在火中重生，新的时代开始。", "still-got-10.png", 9.0),
+        ]),
+        (9001, 1): episodes("sample", 1, [
+            (1, "示例第 1 集", "第一集简介。", "still-sample-1.png", 7.0),
+            (2, "示例第 2 集", "第二集简介。", "still-sample-2.png", 7.1),
         ]),
         (1429, 3): episodes("aot", 3, [
             (13, "地下室", "调查兵团终于抵达地下室。", "still-aot-13.png", 8.9),
@@ -128,7 +142,8 @@ class Handler(BaseHTTPRequestHandler):
             q = (query.get("query") or [""])[0].lower()
             results = []
             for ident, show in DATA["tv"].items():
-                if q in show["name"].lower() or "thrones" in q and ident == 1399 or "巨人" in q and ident == 1429:
+                if q in show["name"].lower() or "thrones" in q and ident == 1399 or "巨人" in q and ident == 1429 \
+                        or "示例剧" in q and ident == 9001:
                     results.append({"id": ident, "name": show["name"],
                                     "first_air_date": show["first_air_date"],
                                     "overview": show["overview"], "poster_path": show["poster_path"]})

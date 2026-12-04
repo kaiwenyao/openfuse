@@ -175,6 +175,10 @@ final class AppModel: ObservableObject {
     private var playerReturnRoute: AppRoute?
     private var metadataServiceInstance: RemoteMetadataService?
     private var directoryMetadataCache: [String: DirectoryMetadata] = [:]
+    /// When a `networkFailure` entry entered `directoryMetadataCache`, so a
+    /// momentary offline result is retried instead of shown for the whole session.
+    private var directoryMetadataFailureDates: [String: Date] = [:]
+    private var imageWebDAVClients: [String: WebDAVClient] = [:]
     private var activeScanToken: ScanCancellationToken?
     private var activeScanTask: Task<Void, Never>?
 
@@ -626,6 +630,44 @@ final class AppModel: ObservableObject {
     func webdavClient(for source: WebDAVSource) -> WebDAVClient? {
         guard let password = password(for: source) else { return nil }
         return WebDAVClient(source: source, password: password)
+    }
+
+    /// Shared picture loader for posters, stills and avatars (`RemoteImage`).
+    lazy var imageLoader: ImageLoader = {
+        let loader = ImageLoader(
+            directory: supportDirectory.appendingPathComponent("ImageCache", isDirectory: true),
+            debugLogURL: acceptanceDirectory().appendingPathComponent("images.jsonl")
+        )
+        loader.authenticatedClient = { [weak self] url, fresh in
+            self?.webdavImageClient(for: url, fresh: fresh)
+        }
+        return loader
+    }()
+
+    /// A picture URL that sits under a WebDAV source's base URL belongs to
+    /// that source and needs its Basic auth, exactly like the listing does.
+    func webdavImageRequest(for url: URL) -> (source: WebDAVSource, path: String)? {
+        let target = url.absoluteString
+        for source in sources {
+            let prefix = source.normalizedBaseURL.absoluteString
+            guard target.hasPrefix(prefix) else { continue }
+            let rest = String(target.dropFirst(prefix.count))
+            let decoded = rest.removingPercentEncoding ?? rest
+            let path = decoded.split(separator: "/", omittingEmptySubsequences: true).joined(separator: "/")
+            return (source, path)
+        }
+        return nil
+    }
+
+    /// One client per source for pictures; `fresh` rebuilds it after a 401 so a
+    /// password entered in the meantime is picked up.
+    func webdavImageClient(for url: URL, fresh: Bool) -> (client: WebDAVClient, path: String)? {
+        guard let (source, path) = webdavImageRequest(for: url) else { return nil }
+        if fresh { imageWebDAVClients[source.id] = nil }
+        if let client = imageWebDAVClients[source.id] { return (client, path) }
+        guard let client = webdavClient(for: source) else { return nil }
+        imageWebDAVClients[source.id] = client
+        return (client, path)
     }
 
     /// Adds (or, for the same address and user, updates) a WebDAV source.
@@ -1897,21 +1939,34 @@ final class AppModel: ObservableObject {
         force: Bool = false
     ) async -> DirectoryMetadata? {
         let key = "\(source.id)|\(path)|\(MetadataLanguage.current().identifier)"
-        if !force, let cached = directoryMetadataCache[key] { return cached }
+        if !force, let cached = directoryMetadataCache[key] {
+            if Self.isStaleFailure(cached, failedAt: directoryMetadataFailureDates[key]) {
+                directoryMetadataCache.removeValue(forKey: key)
+            } else {
+                return cached
+            }
+        }
         guard let client = webdavClient(for: source) else { return nil }
         if force { directoryMetadataCache.removeValue(forKey: key) }
 
-        // NFO is optional and local to the directory; failures are ignored so
-        // browsing never depends on metadata.
-        var nfo: NFOMetadata?
-        let firstVideo = entries.first { !$0.isDirectory && $0.isPlayableVideo }
-        var candidates = ["tvshow.nfo", "movie.nfo"]
-        if let firstVideo {
-            candidates.append(firstVideo.fileBaseName + ".nfo")
+        let videos = entries.filter { !$0.isDirectory && $0.isPlayableVideo }
+        let firstVideo = videos.first
+        let episodic = videos.contains {
+            VideoNaming.parse(fileName: $0.name, parentFolder: path).episode != nil
         }
         let parentPath = (path as NSString).deletingLastPathComponent
+        let hasParent = !parentPath.isEmpty && parentPath != path
+
+        // NFO is optional and failures are ignored so browsing never depends on
+        // metadata. A season folder describes the show through its parent's
+        // tvshow.nfo; the per-episode NFO next to the video only names that
+        // episode and must not become the work's title.
+        var nfo: NFOMetadata?
+        let candidates: [String] = episodic
+            ? ["tvshow.nfo"]
+            : ["movie.nfo"] + (firstVideo.map { [$0.fileBaseName + ".nfo"] } ?? [])
         var directories = [path]
-        if !parentPath.isEmpty, parentPath != path { directories.append(parentPath) }
+        if hasParent { directories.append(parentPath) }
         for directory in directories {
             for candidate in candidates {
                 let nfoPath = directory.isEmpty ? candidate : directory + "/" + candidate
@@ -1923,6 +1978,16 @@ final class AppModel: ObservableObject {
             }
             if nfo != nil { break }
         }
+        // A picture shipped in the folder (poster.jpg, folder.jpg, …) is used
+        // only when neither the NFO nor the matched work provides one. A
+        // season folder usually keeps it one level up.
+        var directoryPosterURL = Self.directoryPosterPath(in: entries, firstVideo: firstVideo)
+            .map { client.url(for: $0).absoluteString }
+        if directoryPosterURL == nil, nfo?.posterURL == nil, episodic, hasParent,
+           let parentEntries = try? await client.list(path: parentPath) {
+            directoryPosterURL = Self.directoryPosterPath(in: parentEntries, firstVideo: nil)
+                .map { client.url(for: $0).absoluteString }
+        }
         let override = libraryOverrides["webdav:\(source.id):\(path)"]
         let match = directoryMatchOverrides["\(source.id)|\(path)"]
         let metadata = await metadataService().metadata(
@@ -1932,12 +1997,49 @@ final class AppModel: ObservableObject {
             nfo: nfo,
             override: override,
             matchTitle: match?.title,
-            matchYear: match?.year
+            matchYear: match?.year,
+            directoryPosterURL: directoryPosterURL
         )
         if let metadata {
             directoryMetadataCache[key] = metadata
+            directoryMetadataFailureDates[key] = metadata.matchState == "networkFailure" ? Date() : nil
         }
         return metadata
+    }
+
+    /// How long a `networkFailure` result stays in memory before the next visit
+    /// resolves the directory again.
+    static let metadataFailureTTL: TimeInterval = 5 * 60
+
+    private static func isStaleFailure(_ metadata: DirectoryMetadata, failedAt: Date?) -> Bool {
+        guard metadata.matchState == "networkFailure" else { return false }
+        guard let failedAt else { return true }
+        return Date().timeIntervalSince(failedAt) >= metadataFailureTTL
+    }
+
+    /// Same naming rule as the library scanner: poster / folder / cover, any
+    /// name containing "poster", or a picture named like the video.
+    static func directoryPosterPath(in entries: [RemoteEntry], firstVideo: RemoteEntry?) -> String? {
+        let images = entries.filter { !$0.isDirectory && LibraryScanner.imageExtensions.contains($0.fileExtension) }
+        if let named = images.first(where: {
+            ["poster", "folder", "cover"].contains($0.fileBaseName.lowercased())
+                || $0.name.lowercased().contains("poster")
+        }) {
+            return named.path
+        }
+        guard let firstVideo else { return nil }
+        return images.first {
+            $0.fileBaseName.lowercased() == firstVideo.fileBaseName.lowercased()
+        }?.path
+    }
+
+    /// Re-resolves one directory after a failed match without discarding the
+    /// rest of the source's cached metadata.
+    func retryDirectoryMetadata(source: WebDAVSource, path: String, entries: [RemoteEntry]) async -> DirectoryMetadata? {
+        let key = "\(source.id)|\(path)|\(MetadataLanguage.current().identifier)"
+        directoryMetadataCache.removeValue(forKey: key)
+        directoryMetadataFailureDates[key] = nil
+        return await loadDirectoryMetadata(source: source, path: path, entries: entries, force: true)
     }
 
     func setDirectoryMatch(source: WebDAVSource, path: String, title: String, year: Int?) {

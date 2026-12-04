@@ -24,6 +24,11 @@ public actor PublicMetadataService: PublicMetadataProviding {
     public func lastFailure() async -> Bool { requestFailed }
 
     private func fetch(_ url: URL) async -> Data? {
+        // Test seam for acceptance runs: pretend the public sources are unreachable.
+        if ProcessInfo.processInfo.environment["OPENFUSE_PUBLIC_METADATA_OFFLINE"] == "1" {
+            requestFailed = true
+            return nil
+        }
         do {
             var request = URLRequest(url: url)
             request.setValue("OpenFuse/1.0 (https://github.com/kaiwenyao/openfuse)", forHTTPHeaderField: "User-Agent")

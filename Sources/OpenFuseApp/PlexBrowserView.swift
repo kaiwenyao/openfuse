@@ -349,14 +349,7 @@ private struct PlexThumb: View {
     var body: some View {
         Group {
             if let url = model.plexPosterURL(sourceID: source.id, itemID: item.ratingKey) {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().scaledToFill()
-                    default:
-                        placeholder
-                    }
-                }
+                RemoteImage(url: url, maxPixelSize: 512) { placeholder }
             } else {
                 placeholder
             }

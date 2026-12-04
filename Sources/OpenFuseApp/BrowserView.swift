@@ -317,6 +317,22 @@ struct WebDAVBrowserView: View {
                             Text(metadata.work.title).font(.system(size: 26, weight: .bold))
                             Text("\(seasonLabel) · \(metadata.work.year.map(String.init) ?? "")")
                                 .font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                            if metadata.matchState == "networkFailure" {
+                                // Same wording as the grid header, plus a way
+                                // out: a momentary offline result is gone
+                                // after one more attempt.
+                                HStack(spacing: 8) {
+                                    Text(metadata.matchNote ?? "网络不可用，显示本地资料")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(Color.orange.opacity(0.85))
+                                    Button("重试") { Task { await retryMetadata() } }
+                                        .buttonStyle(.plain)
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(Theme.accent)
+                                        .disabled(metadataLoading)
+                                    if metadataLoading { ProgressView().controlSize(.small) }
+                                }
+                            }
                             if let overview = metadata.work.overview {
                                 Text(overview).font(.system(size: 12)).foregroundStyle(Theme.secondary)
                                     .lineLimit(4)
@@ -415,16 +431,38 @@ struct WebDAVBrowserView: View {
     }
 
     private func poster(url: String?, width: CGFloat, height: CGFloat) -> some View {
-        Group {
-            if let url, let parsed = URL(string: url) {
-                AsyncImage(url: parsed) { phase in
-                    if case .success(let image) = phase { image.resizable().scaledToFill() }
-                    else { Theme.elevated }
-                }
-            } else { Theme.elevated }
+        RemoteImage(url: url.flatMap(URL.init(string:)), maxPixelSize: 512) {
+            Theme.elevated
         }
         .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    /// Shown while an episode picture loads or when it cannot: the episode
+    /// number, so a season strip is still readable with no network at all.
+    private func stillPlaceholder(for entry: RemoteEntry) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8).fill(Theme.elevated)
+            let parsed = VideoNaming.parse(fileName: entry.name, parentFolder: currentPath)
+            if let number = parsed.episode {
+                Text(String(format: "%02d", number))
+                    .font(.system(size: 26, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Theme.secondary.opacity(0.85))
+            } else {
+                Image(systemName: "film.fill").foregroundStyle(Theme.secondary)
+            }
+        }
+    }
+
+    /// Episode still first, then the work poster, then the number placeholder.
+    private func stillCandidates(for entry: RemoteEntry) -> [URL] {
+        let parsed = VideoNaming.parse(fileName: entry.name, parentFolder: currentPath)
+        let found = parsed.season.flatMap { season in
+            parsed.episode.flatMap { directoryMetadata?.episode(season: season, number: $0) }
+        }
+        return [found?.stillURL, directoryMetadata?.work.posterURL]
+            .compactMap { $0 }
+            .compactMap(URL.init(string:))
     }
 
     private func ratingChips(_ ratings: [String]) -> some View {
@@ -469,13 +507,8 @@ struct WebDAVBrowserView: View {
             model.setWebDAVEpisodeSelection(entry.path, for: source)
         } label: {
             VStack(alignment: .leading, spacing: 5) {
-                Group {
-                    if let still = found?.stillURL, let url = URL(string: still) {
-                        AsyncImage(url: url) { phase in
-                            if case .success(let image) = phase { image.resizable().scaledToFill() }
-                            else { Theme.elevated }
-                        }
-                    } else { Theme.elevated }
+                RemoteImage(candidates: stillCandidates(for: entry), maxPixelSize: 256) {
+                    stillPlaceholder(for: entry)
                 }
                 .frame(width: 168, height: 94)
                 .clipShape(RoundedRectangle(cornerRadius: 7))
@@ -570,9 +603,7 @@ struct WebDAVBrowserView: View {
             HStack(spacing: 12) {
                 if entry.isPlayableVideo, let episode = metadataEpisode(for: entry),
                    let still = episode.stillURL ?? directoryMetadata?.work.posterURL {
-                    AsyncImage(url: URL(string: still)) { image in
-                        image.resizable().aspectRatio(contentMode: .fill)
-                    } placeholder: {
+                    RemoteImage(url: URL(string: still), maxPixelSize: 128) {
                         RoundedRectangle(cornerRadius: 5).fill(Theme.elevated)
                     }
                     .frame(width: 80, height: 45)
@@ -693,12 +724,12 @@ struct WebDAVBrowserView: View {
                 guard loadToken == token else { return }
                 directoryMetadata = metadata
                 metadataLoading = false
+                if metadata?.matchState == "networkFailure" {
+                    scheduleFailureRetry(token: token)
+                }
                 if let metadata,
                    ProcessInfo.processInfo.environment["OPENFUSE_DEBUG_METADATA"] == "1" {
-                    let dir = AppModel.shared.acceptanceDirectory()
-                    if let data = try? JSONEncoder.openFuse.encode(metadata) {
-                        try? data.write(to: dir.appendingPathComponent("metadata.json"), options: .atomic)
-                    }
+                    writeDebugMetadata(metadata)
                 }
                 if metadata != nil,
                    ProcessInfo.processInfo.environment["OPENFUSE_SHOW_METADATA_DETAIL"] == "1" {
@@ -725,6 +756,39 @@ struct WebDAVBrowserView: View {
         entries.contains { !$0.isDirectory && $0.isPlayableVideo }
     }
 
+    /// One automatic retry per directory visit: a momentary offline result is
+    /// usually followed by a working request. Only while the user is still on
+    /// the same directory and the page still shows the failure.
+    private func scheduleFailureRetry(token: UUID) {
+        Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard loadToken == token, directoryMetadata?.matchState == "networkFailure" else { return }
+            await retryMetadata()
+        }
+    }
+
+    /// Resolves this directory again without discarding the rest of the
+    /// source's cached metadata.
+    private func retryMetadata() async {
+        let token = loadToken
+        metadataLoading = true
+        let metadata = await model.retryDirectoryMetadata(source: source, path: currentPath, entries: entries)
+        guard loadToken == token else { return }
+        directoryMetadata = metadata
+        metadataLoading = false
+        writeDebugMetadata(metadata)
+    }
+
+    /// Acceptance hook (`OPENFUSE_DEBUG_METADATA=1`): the resolved metadata of
+    /// the directory on screen, for scripts to assert on.
+    private func writeDebugMetadata(_ metadata: DirectoryMetadata?) {
+        guard ProcessInfo.processInfo.environment["OPENFUSE_DEBUG_METADATA"] == "1", let metadata else { return }
+        let dir = AppModel.shared.acceptanceDirectory()
+        if let data = try? JSONEncoder.openFuse.encode(metadata) {
+            try? data.write(to: dir.appendingPathComponent("metadata.json"), options: .atomic)
+        }
+    }
+
     private func card(_ entry: RemoteEntry) -> some View {
         Button {
             if entry.isDirectory { openFolder(entry) }
@@ -744,9 +808,11 @@ struct WebDAVBrowserView: View {
                     } else if let episode = metadataEpisode(for: entry),
                               let still = episode.stillURL ?? directoryMetadata?.work.posterURL,
                               let url = URL(string: still) {
-                        AsyncImage(url: url) { phase in
-                            if case .success(let image) = phase { image.resizable().scaledToFill() }
-                            else { Theme.elevated }
+                        RemoteImage(url: url, maxPixelSize: 256) {
+                            ZStack {
+                                Theme.elevated
+                                Image(systemName: "film").font(.system(size: 26)).foregroundStyle(Theme.secondary)
+                            }
                         }
                     } else {
                         ZStack {
@@ -840,9 +906,7 @@ private struct DirectoryMetadataHeader: View {
         let multiMovie = (metadata.movieWorks?.count ?? 0) > 1
         HStack(alignment: .top, spacing: 14) {
             if !multiMovie, let poster = metadata.work.posterURL, let url = URL(string: poster) {
-                AsyncImage(url: url) { image in
-                    image.resizable().aspectRatio(contentMode: .fill)
-                } placeholder: {
+                RemoteImage(url: url, maxPixelSize: 256) {
                     RoundedRectangle(cornerRadius: 8).fill(Theme.elevated)
                 }
                 .frame(width: 62, height: 93)
@@ -1071,9 +1135,7 @@ private struct DirectoryDetailPanel: View {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(alignment: .top, spacing: 16) {
                         if let poster = metadata.work.posterURL, let url = URL(string: poster) {
-                            AsyncImage(url: url) { image in
-                                image.resizable().aspectRatio(contentMode: .fill)
-                            } placeholder: {
+                            RemoteImage(url: url, maxPixelSize: 512) {
                                 RoundedRectangle(cornerRadius: 10).fill(Theme.elevated)
                             }
                             .frame(width: 120, height: 180)
@@ -1122,9 +1184,7 @@ private struct DirectoryDetailPanel: View {
                             ForEach(metadata.episodes.sorted { ($0.season, $0.number) < ($1.season, $1.number) }, id: \.key) { episode in
                                 HStack(alignment: .top, spacing: 10) {
                                     if let still = episode.stillURL, let url = URL(string: still) {
-                                        AsyncImage(url: url) { image in
-                                            image.resizable().aspectRatio(contentMode: .fill)
-                                        } placeholder: {
+                                        RemoteImage(url: url, maxPixelSize: 128) {
                                             RoundedRectangle(cornerRadius: 6).fill(Theme.elevated)
                                         }
                                         .frame(width: 96, height: 54)

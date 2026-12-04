@@ -1669,12 +1669,8 @@ struct MediaCard: View {
                             )
                         )
                     if let thumbnailURL {
-                        AsyncImage(url: thumbnailURL) { phase in
-                            if case .success(let image) = phase {
-                                image.resizable().scaledToFill()
-                            } else {
-                                Color.clear
-                            }
+                        RemoteImage(url: thumbnailURL, maxPixelSize: 512) {
+                            Color.clear
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .clipped()
