@@ -10,6 +10,9 @@ struct JellyfinBrowserView: View {
     @State private var entries: [JellyfinItem] = []
     @State private var isLoading = false
     @State private var errorMessage: String?
+    @State private var jellyfinGridWidth: CGFloat = 0
+    /// Roving focus across the library grid (see `GridFocus.swift`).
+    @FocusState private var focusedEntryID: String?
     @State private var detailItemID: String?
     @State private var detailEpisodeID: String?
 
@@ -68,6 +71,8 @@ struct JellyfinBrowserView: View {
                     .background(Theme.elevated, in: Circle())
             }
             .buttonStyle(.plain)
+            .help((detailItemID == nil && path.isEmpty) ? "关闭来源" : "返回上一级")
+            .accessibilityLabel((detailItemID == nil && path.isEmpty) ? "关闭来源" : "返回上一级")
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(source.name)
@@ -118,6 +123,7 @@ struct JellyfinBrowserView: View {
             }
             .buttonStyle(.plain)
             .help("刷新")
+            .accessibilityLabel("刷新内容")
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 16)
@@ -150,18 +156,34 @@ struct JellyfinBrowserView: View {
                 .foregroundStyle(Theme.secondary)
             Spacer()
         } else {
-            ScrollView {
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 190, maximum: 240), spacing: 20, alignment: .top)],
-                    alignment: .leading,
-                    spacing: 24
-                ) {
-                    ForEach(entries) { entry in
-                        card(entry)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    let paths = entries.map(\.id)
+                    let columns = adaptiveColumnCount(width: jellyfinGridWidth, minimum: 190, spacing: 20)
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 190, maximum: 240), spacing: 20, alignment: .top)],
+                        alignment: .leading,
+                        spacing: 24
+                    ) {
+                        ForEach(entries) { entry in
+                            card(entry)
+                                .id(entry.id)
+                                .gridFocus(id: entry.id, paths: paths, columns: columns, focused: $focusedEntryID) { target in
+                                    withAnimation(Theme.reduceMotion ? nil : .easeInOut(duration: 0.15)) {
+                                        proxy.scrollTo(target, anchor: .center)
+                                    }
+                                }
+                        }
                     }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 18)
+                    .background {
+                        GeometryReader { geo in
+                            Color.clear.preference(key: GridWidthKey.self, value: geo.size.width)
+                        }
+                    }
+                    .onPreferenceChange(GridWidthKey.self) { jellyfinGridWidth = $0 }
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 18)
             }
         }
     }
@@ -218,7 +240,7 @@ struct JellyfinBrowserView: View {
                 .overlay(alignment: .bottomLeading) {
                     if entry.isPlayable {
                         Text(entry.episodeLabel ?? (entry.productionYear.map(String.init) ?? "播放"))
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
                             .background(.black.opacity(0.55), in: Capsule())
@@ -237,7 +259,7 @@ struct JellyfinBrowserView: View {
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(entry.subtitle)
-                    .font(.system(size: 10.5))
+                    .font(.system(size: 11))
                     .foregroundStyle(Theme.secondary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -287,6 +309,8 @@ struct AddJellyfinSheet: View {
     @State private var isBusy = false
     @State private var errorMessage: String?
     @State private var sessionOnly = CredentialStore.defaultMode == .session
+    /// See `AddSourceSheet.cancelled`.
+    @State private var cancelled = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -299,8 +323,11 @@ struct AddJellyfinSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("取消") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
+                Button("取消") {
+                    cancelled = true
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
             }
 
             Form {
@@ -319,20 +346,17 @@ struct AddJellyfinSheet: View {
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
 
-            if let errorMessage {
-                Text(errorMessage)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.red)
-            }
+            CredentialForm.ErrorLine(message: errorMessage)
 
             HStack {
                 Text("密码只用于本次登录；登录令牌保存在本机 Keychain，勾选「仅本次会话」则不保存。")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                 Spacer()
-                if isBusy { ProgressView().controlSize(.small) }
-                Button("登录并保存") {
+                Button {
                     Task { await submit() }
+                } label: {
+                    CredentialForm.SubmitLabel(title: "登录并保存", busy: isBusy)
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(isBusy || url.isEmpty)
@@ -342,6 +366,7 @@ struct AddJellyfinSheet: View {
         .frame(width: 560)
         .background(Theme.background)
         .onAppear { scheduleAutofill() }
+        .protectTypedCredentials(!url.isEmpty || !username.isEmpty || !password.isEmpty)
     }
 
     /// Acceptance hook (`OPENFUSE_ADD_JELLYFIN_AUTOFILL=名称|地址|用户|密码`).
@@ -371,6 +396,12 @@ struct AddJellyfinSheet: View {
             rememberInKeychain: !sessionOnly
         )
         isBusy = false
+        guard !cancelled else {
+            if let source {
+                model.showStatus("已添加 \(source.name)，可从侧栏打开")
+            }
+            return
+        }
         if let source {
             dismiss()
             model.browseJellyfin(source)

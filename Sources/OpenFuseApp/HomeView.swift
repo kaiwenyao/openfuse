@@ -6,7 +6,7 @@ import SwiftUI
 struct OpenFuseApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel.shared
-    @AppStorage(AppTheme.storageKey) private var appearance = AppTheme.light.rawValue
+    @AppStorage(AppTheme.storageKey) private var appearance = AppTheme.system.rawValue
 
     /// The player is always dark: it draws on black and its AppKit menus,
     /// symbol buttons and the window titlebar all follow this appearance.
@@ -205,6 +205,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         handleLaunchArguments()
         scheduleSyntheticKeys()
+        // Run after the window is up: see `performDeferredStartup()`.
+        DispatchQueue.main.async {
+            AppModel.shared.performDeferredStartup()
+        }
     }
 
     /// Acceptance hook (`OPENFUSE_SYNTH_KEYS=5.2:124:shift,4.8:49`).
@@ -990,6 +994,11 @@ struct RootView: View {
         .sheet(isPresented: $model.showSeekPrompt) {
             SeekPromptSheet()
         }
+        // A route swap replaces the whole window; without an announcement the
+        // screen-reader user stays on a view that no longer exists.
+        .onChange(of: model.routeDescription) { _, description in
+            AccessibilityAnnouncer.announce(description)
+        }
     }
 }
 
@@ -1019,7 +1028,7 @@ struct SeekPromptSheet: View {
     }
 }
 
-private enum SourceRemoval: Identifiable {
+enum SourceRemoval: Identifiable {
     case webdav(WebDAVSource)
     case jellyfin(JellyfinSource)
     case plex(PlexSource)
@@ -1053,6 +1062,9 @@ struct HomeView: View {
     @State private var recentThumbnails: [String: URL] = [:]
     @State private var showAddPlex = false
     @State private var showAddSMB = false
+    @State private var libraryGridWidth: CGFloat = 0
+    /// Roving focus across the library grid (see `GridFocus.swift`).
+    @FocusState private var focusedLibraryID: String?
     @State private var pendingRemoval: SourceRemoval?
 
     private let columns = [GridItem(.adaptive(minimum: 250, maximum: 340), spacing: 22)]
@@ -1072,7 +1084,19 @@ struct HomeView: View {
                     VStack(alignment: .leading, spacing: 28) {
                         switch destination {
                         case .home:
-                            if model.recent.isEmpty { emptyState } else { continueWatching }
+                            // `recent` answers "has anything ever been played",
+                            // `visibleRecent` answers "is there something to
+                            // resume". Using the first for both made a library
+                            // owner with no history get "从这里开始"+add-source
+                            // CTAs, and made a finished series render
+                            // "继续观看 · 0 个继续观看" over blank space.
+                            if !hasAnySource {
+                                emptyState
+                            } else if visibleRecent.isEmpty {
+                                noContinueWatching
+                            } else {
+                                continueWatching
+                            }
                         case .library:
                             mediaLibrary
                         case .files:
@@ -1169,7 +1193,7 @@ struct HomeView: View {
 
     private var destinationSubtitle: String {
         switch destination {
-        case .home: return "最近观看 · 最多 4 项"
+        case .home: return "上次看到这里"
         case .library: return "按作品浏览、搜索和筛选"
         case .files: return "已连接的媒体来源"
         }
@@ -1209,6 +1233,54 @@ struct HomeView: View {
         ContinueWatching.visible(model.recent, limit: ContinueWatching.defaultLimit)
     }
 
+    /// Anything the user can actually browse. Drives the difference between
+    /// "nothing is configured yet" and "configured, just nothing watched".
+    private var hasAnySource: Bool {
+        !model.sources.isEmpty
+            || !model.jellyfinSources.isEmpty
+            || !model.plexSources.isEmpty
+            || !model.smbSources.isEmpty
+            || !model.localRoots.isEmpty
+            || !model.libraryWorks.isEmpty
+    }
+
+    /// Shown when sources exist but nothing can be resumed. Splitting the copy
+    /// from `emptyState` is the point: telling someone who already has four
+    /// sources to "从这里开始" reads as if their configuration was lost.
+    private var noContinueWatching: some View {
+        let watchedSomething = !model.recent.isEmpty
+        return VStack(alignment: .leading, spacing: 14) {
+            Text(watchedSomething ? "暂时没有可续播的内容" : "还没有播放记录")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(Theme.text)
+            Text(watchedSomething
+                 ? "已经看完的条目不会出现在这里。完整历史仍在「查看全部」中。"
+                 : "从媒体库里挑一部开始看，进度会自动记住。")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Theme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button {
+                    model.sidebarDestination = .library
+                } label: {
+                    Label("浏览媒体库", systemImage: "rectangle.stack")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(Theme.accent, in: Capsule())
+                        .foregroundStyle(Theme.background)
+                }
+                .buttonStyle(.plain)
+                if watchedSomething {
+                    Button("查看全部历史") { showAllHistory = true }
+                        .buttonStyle(.bordered)
+                }
+            }
+            .padding(.top, 2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private var continueWatching: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -1216,7 +1288,7 @@ struct HomeView: View {
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(Theme.text)
                 Spacer()
-                Text("\(visibleRecent.count) 个继续观看")
+                Text("\(visibleRecent.count) 项")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.secondary)
                 Button("查看全部") { showAllHistory = true }
@@ -1341,7 +1413,11 @@ struct HomeView: View {
                 Text("媒体库")
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                Text("\(model.libraryWorkCount) 个作品 · \(model.libraryEpisodeCount) 集")
+                // While filtering, the unfiltered totals read as a bug: the
+                // header said "3 个作品" above zero cards.
+                Text(isFilteringLibrary
+                     ? "\(model.visibleLibraryGroups.count) / \(model.libraryWorkCount) 个作品"
+                     : "\(model.libraryWorkCount) 个作品 · \(model.libraryEpisodeCount) 集")
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.secondary)
                 Spacer()
@@ -1395,7 +1471,7 @@ struct HomeView: View {
                 if model.isScanningLibrary {
                     ProgressView().controlSize(.small)
                     Text("\(model.scanProgress) 项")
-                        .font(.system(size: 10.5, design: .monospaced))
+                        .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(Theme.secondary)
                     Button("取消") { model.cancelScan() }
                         .buttonStyle(.plain)
@@ -1429,15 +1505,34 @@ struct HomeView: View {
                 .padding(16)
                 .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
+            } else if model.visibleLibraryGroups.isEmpty {
+                noLibraryResults
             } else {
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 160, maximum: 200), spacing: 20, alignment: .top)],
-                    alignment: .leading,
-                    spacing: 22
-                ) {
-                    ForEach(model.visibleLibraryGroups) { group in
-                        LibraryCard(group: group)
+                ScrollViewReader { proxy in
+                    let groups = model.visibleLibraryGroups
+                    let paths = groups.map(\.id)
+                    let columns = adaptiveColumnCount(width: libraryGridWidth, minimum: 160, spacing: 20)
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 160, maximum: 200), spacing: 20, alignment: .top)],
+                        alignment: .leading,
+                        spacing: 22
+                    ) {
+                        ForEach(groups) { group in
+                            LibraryCard(group: group)
+                                .id(group.id)
+                                .gridFocus(id: group.id, paths: paths, columns: columns, focused: $focusedLibraryID) { target in
+                                    withAnimation(Theme.reduceMotion ? nil : .easeInOut(duration: 0.15)) {
+                                        proxy.scrollTo(target, anchor: .center)
+                                    }
+                                }
+                        }
                     }
+                    .background {
+                        GeometryReader { geo in
+                            Color.clear.preference(key: GridWidthKey.self, value: geo.size.width)
+                        }
+                    }
+                    .onPreferenceChange(GridWidthKey.self) { libraryGridWidth = $0 }
                 }
             }
 
@@ -1447,6 +1542,56 @@ struct HomeView: View {
                     .foregroundStyle(Theme.secondary)
             }
         }
+    }
+
+    private var isFilteringLibrary: Bool {
+        !model.librarySearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || model.libraryKindFilter != nil
+            || model.libraryWatchFilter != .all
+            || model.libraryResolutionFilter != .all
+    }
+
+    /// `visibleLibraryGroups` can be empty while `libraryWorks` is not, so a
+    /// query that matches nothing used to render literally nothing under the
+    /// toolbar — no message, no way back.
+    private var noLibraryResults: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("没有符合条件的作品")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.text)
+            Text(activeFilterSummary)
+                .font(.system(size: 11.5))
+                .foregroundStyle(Theme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("清除筛选") { clearLibraryFilters() }
+                .buttonStyle(.bordered)
+                .padding(.top, 2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
+    }
+
+    private var activeFilterSummary: String {
+        var parts: [String] = []
+        let query = model.librarySearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !query.isEmpty { parts.append("搜索「\(query)」") }
+        if let kind = model.libraryKindFilter {
+            parts.append(kind == .movie ? "电影" : "剧集")
+        }
+        if model.libraryWatchFilter != .all { parts.append(model.libraryWatchFilter.label) }
+        if model.libraryResolutionFilter != .all { parts.append(model.libraryResolutionFilter.label) }
+        return parts.isEmpty
+            ? "媒体库里没有可显示的作品。"
+            : parts.joined(separator: " · ")
+    }
+
+    private func clearLibraryFilters() {
+        model.librarySearch = ""
+        model.libraryKindFilter = nil
+        model.libraryWatchFilter = .all
+        model.libraryResolutionFilter = .all
     }
 
     private func chooseFolderToScan() {
@@ -1508,6 +1653,7 @@ struct HomeView: View {
                     }
                     .buttonStyle(.plain)
                     .help("移除来源（不删除服务器内容）")
+                    .accessibilityLabel("移除 \(source.name)")
                 }
                 .padding(14)
                 .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -1562,6 +1708,8 @@ struct HomeView: View {
                             .foregroundStyle(Theme.secondary)
                     }
                     .buttonStyle(.plain)
+                    .help("移除来源（不删除服务器内容）")
+                    .accessibilityLabel("移除 \(source.name)")
                 }
                 .padding(14)
                 .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -1608,6 +1756,8 @@ struct HomeView: View {
                         Image(systemName: "trash").foregroundStyle(Theme.secondary)
                     }
                     .buttonStyle(.plain)
+                    .help("移除来源（不删除服务器内容）")
+                    .accessibilityLabel("移除 \(source.name)")
                 }
                 .padding(14)
                 .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -1638,12 +1788,12 @@ struct HomeView: View {
                                     .background(Theme.elevated, in: RoundedRectangle(cornerRadius: 9))
                                 Spacer()
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 10, weight: .semibold))
+                                    .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(Theme.secondary)
                             }
                             Text(source.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
                             Text(source.baseURL.absoluteString)
-                                .font(.system(size: 10.5, design: .monospaced))
+                                .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(Theme.secondary).lineLimit(1)
                         }
                         .padding(16)
@@ -1721,13 +1871,21 @@ struct MediaCard: View {
                                 )
                             )
                         if let thumbnailURL {
-                            RemoteImage(url: thumbnailURL, maxPixelSize: 512) {
+                            // The card is up to 340pt wide, i.e. 680px at 2x;
+                            // 512 was a visible upscale.
+                            RemoteImage(url: thumbnailURL, maxPixelSize: ImageLoadPolicy.maxPixelSize(pointSize: 340)) {
                                 Color.clear
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .clipped()
                         }
-                        LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .center, endPoint: .bottom)
+                        // 文字压在任意用户剧照上，所以底部必须压到 ≥0.85 黑才算可靠：
+                        // 旧版 [.clear, .65] 的淡色在纯白帧上只剩 2.43:1（副标题 2.00:1）。
+                        LinearGradient(
+                            colors: [.clear, .black.opacity(0.55), .black.opacity(0.88)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
                         HStack {
                             Spacer()
                             Image(systemName: record.isFinished ? "checkmark.circle.fill" : "play.circle.fill")
@@ -1747,7 +1905,7 @@ struct MediaCard: View {
                                  : [record.episodeLabel, "\(Timecode.short(record.position)) / \(Timecode.short(record.duration))"]
                                     .compactMap { $0 }.joined(separator: " · "))
                                 .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.75))
+                                .foregroundStyle(.white.opacity(0.85))
                         }
                         .padding(16)
                     }
@@ -1766,7 +1924,7 @@ struct MediaCard: View {
                 }
                 .overlay(alignment: .topLeading) {
                     Text(record.isFinished ? "已看" : "继续")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(size: 11, weight: .bold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(.black.opacity(0.45), in: Capsule())
@@ -1823,7 +1981,7 @@ struct RecentHistorySheet: View {
                                     }
                                     Text(record.lastPlayedAt.formatted(date: .abbreviated, time: .shortened))
                                 }
-                                .font(.system(size: 10.5, design: .monospaced))
+                                .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(Theme.secondary)
                             }
                             Spacer()
@@ -1839,6 +1997,8 @@ struct RecentHistorySheet: View {
                                     .foregroundStyle(Theme.secondary)
                             }
                             .buttonStyle(.plain)
+                            .help("从历史移除")
+                            .accessibilityLabel("从历史移除 \(record.displayTitle ?? record.url.lastPathComponent)")
                         }
                         .padding(.horizontal, 18)
                         .padding(.vertical, 10)
@@ -1887,6 +2047,7 @@ struct AddPlexSheet: View {
     @State private var url = "http://127.0.0.1:32400"
     @State private var token = ""
     @State private var saving = false
+    @State private var errorMessage: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1901,17 +2062,27 @@ struct AddPlexSheet: View {
                 SecureField("X-Plex-Token", text: $token)
             }
             .formStyle(.grouped)
+
+            CredentialForm.ErrorLine(message: errorMessage)
+
             HStack {
                 Button("取消") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
-                Button(saving ? "添加中…" : "添加并扫描") {
+                Button {
                     saving = true
+                    errorMessage = nil
                     Task {
                         let ok = await model.addPlexSource(name: name, urlText: url, token: token)
                         saving = false
-                        if ok { dismiss() }
+                        if ok {
+                            dismiss()
+                        } else {
+                            errorMessage = model.statusMessage ?? "添加失败，请检查地址与 token"
+                        }
                     }
+                } label: {
+                    CredentialForm.SubmitLabel(title: "添加并扫描", busy: saving)
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(saving || token.isEmpty || url.isEmpty)
@@ -1920,6 +2091,7 @@ struct AddPlexSheet: View {
         .padding(22)
         .frame(width: 520)
         .background(Theme.background)
+        .protectTypedCredentials(!token.isEmpty)
     }
 }
 
@@ -1936,6 +2108,13 @@ struct AddSMBSheet: View {
     @State private var password = ""
     @State private var basePath = ""
     @State private var saving = false
+    @State private var errorMessage: String?
+
+    /// `Int(port) ?? 445` used to swallow a typo silently and connect on 445.
+    private var validPort: Bool {
+        guard let value = Int(port.trimmingCharacters(in: .whitespaces)) else { return false }
+        return (1...65535).contains(value)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1954,32 +2133,48 @@ struct AddSMBSheet: View {
                 TextField("子目录（可选）", text: $basePath)
             }
             .formStyle(.grouped)
+
+            if !validPort {
+                Text("端口必须是 1–65535 之间的数字")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.danger)
+            }
+            CredentialForm.ErrorLine(message: errorMessage)
+
             HStack {
                 Button("取消") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
-                Button(saving ? "连接中…" : "连接并扫描") {
+                Button {
                     saving = true
+                    errorMessage = nil
                     Task {
                         let source = await model.addSMBSource(
                             name: name,
                             server: server,
-                            port: Int(port) ?? 445,
+                            port: Int(port.trimmingCharacters(in: .whitespaces)) ?? 445,
                             share: share,
                             username: username,
                             password: password,
                             basePath: basePath
                         )
                         saving = false
-                        if source != nil { dismiss() }
+                        if source != nil {
+                            dismiss()
+                        } else {
+                            errorMessage = model.statusMessage ?? "连接失败，请检查服务器、共享名与凭据"
+                        }
                     }
+                } label: {
+                    CredentialForm.SubmitLabel(title: "连接并扫描", busy: saving)
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(saving || share.isEmpty)
+                .disabled(saving || share.isEmpty || !validPort)
             }
         }
         .padding(22)
         .frame(width: 540)
         .background(Theme.background)
+        .protectTypedCredentials(!share.isEmpty || !username.isEmpty || !password.isEmpty)
     }
 }

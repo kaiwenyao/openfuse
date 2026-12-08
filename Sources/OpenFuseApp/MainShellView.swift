@@ -26,6 +26,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
 /// and every source browser. The player deliberately bypasses this shell.
 struct MainShellView<Content: View>: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var collapsed = false
     @ViewBuilder var content: () -> Content
 
@@ -41,7 +42,7 @@ struct MainShellView<Content: View>: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .topLeading) {
                     if collapsed {
-                        Button { withAnimation(.easeInOut(duration: 0.18)) { collapsed = false } } label: {
+                        Button { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { collapsed = false } } label: {
                             Image(systemName: "sidebar.left")
                                 .font(.system(size: 13, weight: .semibold))
                                 .frame(width: 32, height: 32)
@@ -51,6 +52,7 @@ struct MainShellView<Content: View>: View {
                         .buttonStyle(.plain)
                         .padding(12)
                         .help("展开侧边栏")
+                        .accessibilityLabel("展开侧边栏")
                     }
                 }
         }
@@ -68,7 +70,7 @@ struct MainShellView<Content: View>: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(.easeInOut(duration: 0.18), value: model.statusMessage)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: model.statusMessage)
         .sheet(isPresented: $model.showAddSource) {
             AddSourceSheet().environmentObject(model)
         }
@@ -97,16 +99,17 @@ struct MainShellView<Content: View>: View {
                 .frame(width: 32, height: 32)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("OpenFuse").font(.system(size: 16, weight: .semibold))
-                    Text("Mac").font(.system(size: 10)).foregroundStyle(Theme.secondary)
+                    Text("Mac").font(.system(size: 11)).foregroundStyle(Theme.secondary)
                 }
                 Spacer()
-                Button { withAnimation(.easeInOut(duration: 0.18)) { collapsed = true } } label: {
+                Button { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { collapsed = true } } label: {
                     Image(systemName: "sidebar.left")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.secondary)
                 }
                 .buttonStyle(.plain)
                 .help("收起侧边栏")
+                .accessibilityLabel("收起侧边栏")
             }
             .padding(.horizontal, 16)
             .padding(.top, 20)
@@ -128,8 +131,8 @@ struct MainShellView<Content: View>: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 14)
             Text("搜索范围：已扫描的媒体库")
-                .font(.system(size: 9.5))
-                .foregroundStyle(Theme.secondary.opacity(0.75))
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.secondary)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)
 
@@ -255,12 +258,13 @@ struct StatusToast: View {
                 onClose()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Theme.secondary)
                     .frame(width: 16, height: 16)
             }
             .buttonStyle(.plain)
             .help("关闭提示")
+            .accessibilityLabel("关闭提示")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -274,9 +278,20 @@ struct StatusToast: View {
         .task(id: message) {
             // A new message restarts the timer. Dismissal goes through the model
             // so every entry point (auto, manual, retry) stays in sync.
+            //
+            // A message that carries a 重试 action must not vanish on its own:
+            // the affordance exists precisely because the user has to answer a
+            // Keychain prompt, which takes longer than six seconds.
+            guard !offersRetry else { return }
             try? await Task.sleep(for: Self.lifetime)
             guard !Task.isCancelled else { return }
             onClose()
+        }
+        // The toast is the only channel for errors that have no form of their
+        // own, so it has to be announced, not just drawn.
+        .onAppear { AccessibilityAnnouncer.announce(message, priority: .critical) }
+        .onChange(of: message) { _, value in
+            AccessibilityAnnouncer.announce(value, priority: .critical)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("提示：\(message)")

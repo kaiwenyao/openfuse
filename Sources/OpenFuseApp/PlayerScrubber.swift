@@ -38,6 +38,10 @@ struct PlayerScrubber: View {
     @State private var autoHovered = false
 
     private let trackHeight: CGFloat = 4
+    /// The track paints 4pt but accepts clicks over 28pt. With
+    /// `DragGesture(minimumDistance: 0)` a 22pt band meant a near-miss jumped
+    /// the playhead; 28pt matches the 2.5.8 floor with room for imprecision.
+    private let trackHitHeight: CGFloat = 28
     private let knobSize: CGFloat = 11
     private let previewWidth: CGFloat = 168
 
@@ -54,24 +58,33 @@ struct PlayerScrubber: View {
                 // Cached spans reported by mpv's demuxer cache, highlighted under
                 // the played portion (seekable ranges, so a remote file that was
                 // seeked can show more than one span).
+                //
+                // A colour alone cannot separate this band from both neighbours:
+                // the unplayed track is dark and the played accent is very light,
+                // so no single grey is ≥3:1 against both. The band is therefore
+                // made *taller* than the track as well, which is a non-colour cue.
                 ForEach(Array(ranges.enumerated()), id: \.offset) { _, range in
                     let start = fraction(range.start, width: width)
                     let end = fraction(range.end, width: width)
                     Capsule(style: .continuous)
                         .fill(Theme.accent.opacity(0.42))
-                        .frame(width: max(0, width * (end - start)), height: trackHeight)
+                        .frame(width: max(0, width * (end - start)), height: trackHeight + 3)
                         .offset(x: width * start)
                 }
                 Capsule(style: .continuous)
                     .fill(Theme.accent)
                     .frame(width: width * played, height: trackHeight)
+                // White reads 12:1 on the panel but only 1.91:1 on the played
+                // accent; the dark ring separates it from the track while the
+                // white fill keeps it visible over the panel.
                 Circle()
                     .fill(Color.white)
+                    .overlay(Circle().stroke(Theme.background, lineWidth: 1.5))
                     .frame(width: knobSize, height: knobSize)
                     .offset(x: offset(for: played, width: width))
                     .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
             }
-            .frame(width: width, height: 22, alignment: .leading)
+            .frame(width: width, height: trackHitHeight, alignment: .leading)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
@@ -132,7 +145,24 @@ struct PlayerScrubber: View {
                 }
             }
         }
-        .frame(height: 22)
+        .frame(height: trackHitHeight)
+        .contentShape(Rectangle())
+        .focusable()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("播放进度")
+        .accessibilityValue("\(Timecode.short(dragValue ?? clock.position)) / \(Timecode.short(duration))")
+        .accessibilityHint("用左右方向键前后跳转 10 秒")
+        .accessibilityAdjustableAction { direction in
+            guard duration > 0 else { return }
+            let base = dragValue ?? clock.position
+            let target: Double
+            switch direction {
+            case .increment: target = min(duration, base + 10)
+            case .decrement: target = max(0, base - 10)
+            @unknown default: return
+            }
+            onScrubEnded(target)
+        }
         .help("拖动定位")
         .onDisappear { endHover() }
     }

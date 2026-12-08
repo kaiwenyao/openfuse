@@ -10,6 +10,7 @@ import SwiftUI
 /// pointless "展开简介". `resetID` collapses the text again when the page shows
 /// a different work, episode or language.
 struct ExpandableOverview: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let text: String
     var collapsedLines: Int = 4
     var fontSize: CGFloat = 12
@@ -61,7 +62,7 @@ struct ExpandableOverview: View {
                 })
             if overflows {
                 Button(isExpanded ? "收起简介" : "展开简介") {
-                    withAnimation(.easeInOut(duration: 0.18)) { isExpanded.toggle() }
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { isExpanded.toggle() }
                     onToggle?(isExpanded)
                 }
                 .buttonStyle(.plain)

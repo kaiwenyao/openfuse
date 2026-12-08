@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import OpenFuseCore
 import OpenFuseData
 
@@ -258,26 +259,42 @@ final class ThumbnailProvider {
         var request = URLRequest(url: url)
         request.setValue(source.token, forHTTPHeaderField: "X-Emby-Token")
         guard let (data, response) = try? await URLSession.shared.data(for: request),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              let tile = NSImage(data: data) else {
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             if ProcessInfo.processInfo.environment["OPENFUSE_DEBUG_THUMBS"] == "1" {
                 print("[thumb] trickplay fetch failed \(url.absoluteString)")
             }
             return nil
         }
-        var rect = CGRect.zero
-        if let cg = tile.cgImage(forProposedRect: &rect, context: nil, hints: nil) {
-            let col = index % info.tileWidth
-            let row = index / info.tileWidth
-            let crop = CGRect(x: col * info.width, y: row * info.height, width: info.width, height: info.height)
-            if let cropped = cg.cropping(to: crop) {
-                if ProcessInfo.processInfo.environment["OPENFUSE_DEBUG_THUMBS"] == "1" {
-                    print("[thumb] trickplay index=\(index) tile=\(url.lastPathComponent)")
-                }
-                return NSImage(cgImage: cropped, size: NSSize(width: info.width, height: info.height))
-            }
+
+        // A trickplay tile is a 10x10 grid of 320x180 frames (about 3200x1800,
+        // ~23 MB as RGBA). `NSImage(data:)` + `cgImage(forProposedRect:)` decoded
+        // all of it on the MainActor *before* the crop, while the user was
+        // dragging the scrubber — the clearest main-thread stall in the app.
+        // Decode and crop off-main; the crop of an already-decoded CGImage is
+        // cheap and has to stay at native resolution, so no downsampling here.
+        let col = index % info.tileWidth
+        let row = index / info.tileWidth
+        let tileWidth = info.width
+        let tileHeight = info.height
+        let cropped: CGImage? = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+            let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+            guard let full = CGImageSourceCreateImageAtIndex(source, 0, options) else { return nil }
+            return full.cropping(
+                to: CGRect(
+                    x: col * tileWidth,
+                    y: row * tileHeight,
+                    width: tileWidth,
+                    height: tileHeight
+                )
+            )
+        }.value
+
+        guard let cropped else { return nil }
+        if ProcessInfo.processInfo.environment["OPENFUSE_DEBUG_THUMBS"] == "1" {
+            print("[thumb] trickplay index=\(index) tile=\(url.lastPathComponent)")
         }
-        return tile
+        return NSImage(cgImage: cropped, size: NSSize(width: info.width, height: info.height))
     }
 
     private static func key(item: String, bucket: Int) -> String {

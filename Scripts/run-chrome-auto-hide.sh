@@ -5,7 +5,7 @@
 #     hides again ~1.5 s after the pointer rests,
 #   - moving inside the window never flickers it off,
 #   - moving the pointer out of the picture hides it immediately,
-#   - pausing no longer pins it (it hides ~1.5 s later too),
+#   - pausing keeps the panel up (0.10.0: a paused player must not look dead),
 #   - hovering the panel still keeps it up (chromeHolds=["panel-hover"]).
 #
 # Timing comes from the app's own timeline (`OPENFUSE_DEBUG_TIMELINE=1` writes
@@ -167,14 +167,13 @@ elif mode == 'wiggle':
     ok('%d shows while moving, no hide until %.2fs after the last move' % (len(rest) - 1, d))
 elif mode == 'paused':
     click = int(extra)
-    if not shown or not hidden:
-        fail('no show/hide events'); sys.exit(0)
-    d = secs(shown[-1], hidden[-1])
-    if hidden[-1] < click:
-        fail('panel hid before the pause click'); sys.exit(0)
-    if not 1.2 <= d <= 1.8:
-        fail('idle hide after pause %.2fs outside 1.5±0.3' % d); sys.exit(0)
-    ok('paused: shown then hidden %.2fs later' % d)
+    if not shown:
+        fail('no show events'); sys.exit(0)
+    late = [h for h in hidden if h > click]
+    if late:
+        fail('panel hid %.2fs after the pause click; paused must keep it' % secs(click, late[0]))
+        sys.exit(0)
+    ok('paused: shown and kept on screen')
 else:
     fail('unknown mode')
 PY
@@ -257,7 +256,7 @@ wait "$LAUNCH_PID" || true
 timeline "$dir/app.log" exit "$leave_ns"
 check "$(report_field "$dir/report.json" showControls)" "False" "controls hidden after the pointer left"
 
-# --- 4) paused: still hides after ~1.5 s ----------------------------------
+# --- 4) paused: keeps the panel up ----------------------------------------
 dir="$OUT/paused"; mkdir -p "$dir"
 park_cursor
 launch "$dir" --report-on-quit "$dir/report.json" --quit-after 9
@@ -272,7 +271,7 @@ sleep 3.0
 wait "$LAUNCH_PID" || true
 timeline "$dir/app.log" paused "$click_ns"
 check "$(report_field "$dir/report.json" paused)" "True" "right click paused playback"
-check "$(report_field "$dir/report.json" showControls)" "False" "controls hidden while paused"
+check "$(report_field "$dir/report.json" showControls)" "True" "controls kept while paused"
 
 # --- 5) hovering the panel still holds it up ------------------------------
 dir="$OUT/hold"; mkdir -p "$dir"

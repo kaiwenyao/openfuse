@@ -127,6 +127,8 @@ final class AppModel: ObservableObject {
     @Published var showSeekPrompt = false
     @Published var seekPromptText = ""
     @Published var credentialMigrationSummary: String?
+    private var needsCredentialMigration = false
+    private var didRunDeferredStartup = false
     @Published var showAddJellyfin = false
     @Published var showSettings = false
     @Published var jellyfinSources: [JellyfinSource] = []
@@ -148,7 +150,31 @@ final class AppModel: ObservableObject {
     @Published var jellyfinDetailSelections: [String: JellyfinDetailSelection] = [:]
     @Published var loadingTitle = ""
     @Published var loadingSubtitle = ""
+    /// Poster already associated with the record being resumed. The loading page
+    /// paints it dimmed so the transition from the card keeps its visual anchor
+    /// instead of cutting to a bare spinner. Only sources that can produce an
+    /// image URL synchronously populate this.
+    @Published var loadingPosterURL: URL?
     @Published var sidebarDestination: SidebarDestination = .home
+
+    /// Human-readable page name. `RootView` announces it whenever the route
+    /// changes; without it a screen-reader user stayed on the previous page.
+    var routeDescription: String {
+        switch route {
+        case .home:
+            switch sidebarDestination {
+            case .home: return "首页"
+            case .library: return "媒体库"
+            case .files: return "文件"
+            }
+        case .player: return "播放器"
+        case .loading: return "正在准备播放"
+        case .browser(let source): return "浏览 \(source.name)"
+        case .jellyfinBrowser(let source): return "浏览 \(source.name)"
+        case .plexBrowser(let source): return "浏览 \(source.name)"
+        case .library(let work): return work.title
+        }
+    }
     @Published var loadingError: String?
     /// What the loading page can offer besides 重试.
     @Published var loadingFailure: LoadingFailureKind = .generic
@@ -344,16 +370,37 @@ final class AppModel: ObservableObject {
            let decoded = try? JSONDecoder().decode([String: DirectoryMatchOverride].self, from: data) {
             self.directoryMatchOverrides = decoded
         }
-        if CredentialStore.defaultMode == .keychain, CredentialStore.legacyStoreExists {
-            // Old builds kept passwords in Application Support/OpenFuse/credentials.json.
-            // Move them into the Keychain entry by entry and drop the plaintext
-            // only after each write has been read back successfully.
-            let report = CredentialStore.migrateLegacyStore()
-            credentialMigrationSummary = report.summary
-            statusMessage = report.summary
-        }
+        // Old builds kept passwords in Application Support/OpenFuse/credentials.json.
+        // The migration is one synchronous Keychain XPC round trip per
+        // credential and used to run right here — i.e. before any window was on
+        // screen. It is deferred to `performDeferredStartup()`.
+        needsCredentialMigration = CredentialStore.defaultMode == .keychain
+            && CredentialStore.legacyStoreExists
         refreshRecent()
+        // `reloadLibrary()` decodes the whole library index; the first frame
+        // paints an empty-but-correct library instead of waiting for it.
+    }
+
+    /// Post-first-frame work: library index load and legacy credential
+    /// migration. Both are I/O that `init` has no business doing, since `init`
+    /// runs while SwiftUI is still constructing the `App`.
+    func performDeferredStartup() {
+        guard !didRunDeferredStartup else { return }
+        didRunDeferredStartup = true
         reloadLibrary()
+        guard needsCredentialMigration else { return }
+        needsCredentialMigration = false
+        // Entry by entry, dropping the plaintext only after each write has been
+        // read back successfully.
+        Task.detached(priority: .utility) {
+            let report = CredentialStore.migrateLegacyStore()
+            await MainActor.run {
+                AppModel.shared.credentialMigrationSummary = report.summary
+                if !report.summary.isEmpty {
+                    AppModel.shared.statusMessage = report.summary
+                }
+            }
+        }
     }
 
     static func defaultSupportDirectory() -> URL {
@@ -396,6 +443,22 @@ final class AppModel: ObservableObject {
     /// playback. Without `captureFrame` nothing is read from the video, so a
     /// card can show its poster at once and swap in the frame later. A missing
     /// WebDAV credential yields no frame instead of a prompt.
+    /// Cheap, synchronous sibling of `recentThumbnailURL(for:)`: only the cases
+    /// that need no network round trip and no frame capture.
+    private func posterURL(forLoadingRecord record: PlaybackRecord) -> URL? {
+        switch record.sourceKind {
+        case "jellyfin", "emby":
+            guard let sourceID = record.sourceID,
+                  let source = jellyfinSources.first(where: { $0.id == sourceID }),
+                  let client = jellyfinClient(for: source),
+                  let itemID = record.remotePath?.split(separator: "|").first.map(String.init)
+            else { return nil }
+            return client.imageURL(itemID: itemID, tag: nil, maxWidth: 640)
+        default:
+            return nil
+        }
+    }
+
     func recentThumbnailURL(for record: PlaybackRecord, captureFrame: Bool = true) async -> URL? {
         switch record.sourceKind {
         case "jellyfin", "emby":
@@ -999,6 +1062,7 @@ final class AppModel: ObservableObject {
         loadingTitle = record.displayTitle ?? record.url.deletingPathExtension().lastPathComponent
         loadingSubtitle = [record.episodeLabel, sourceDisplayName(for: record)]
             .compactMap { $0 }.joined(separator: " · ")
+        loadingPosterURL = posterURL(forLoadingRecord: record)
         loadingError = nil
         loadingFailure = .generic
         isLoadingPlayback = true
@@ -1146,6 +1210,7 @@ final class AppModel: ObservableObject {
         player = nil
         isLoadingPlayback = false
         loadingError = nil
+        loadingPosterURL = nil
         loadingFailure = .generic
         route = .home
     }
@@ -1448,6 +1513,40 @@ final class AppModel: ObservableObject {
             statusMessage = "Plex 添加失败：\(error.localizedDescription)"
             return false
         }
+    }
+
+    /// Replace an expired Plex token without deleting the source.
+    ///
+    /// Tokens rotate; before this the only recovery was 移除来源, which also
+    /// deletes the source's library index, followed by re-add and re-scan.
+    func updatePlexToken(_ source: PlexSource, token: String) async -> Bool {
+        let client = PlexClient(source: source, token: token)
+        do {
+            _ = try await client.sections()
+        } catch {
+            statusMessage = "Plex 凭据无效：\(error.localizedDescription)"
+            return false
+        }
+        sessionPlexTokens[source.id] = token
+        try? CredentialStore.save(password: token, account: source.id, service: "com.openfuse.plex")
+        statusMessage = "已更新 \(source.name) 的 token"
+        return true
+    }
+
+    /// Replace an SMB password after a NAS password rotation. The username is
+    /// part of the source identity, so only the secret is replaced here.
+    func updateSMBPassword(_ source: SMBSource, password: String) async -> Bool {
+        let client = SMBClient(source: source, password: password)
+        do {
+            _ = try client.list(path: source.rootPath)
+        } catch {
+            statusMessage = "SMB 凭据无效：\(error.localizedDescription)"
+            return false
+        }
+        sessionSMBPasswords[source.id] = password
+        try? CredentialStore.save(password: password, account: source.id, service: "com.openfuse.smb")
+        statusMessage = "已更新 \(source.name) 的密码"
+        return true
     }
 
     func scanPlexSource(_ source: PlexSource) async {
@@ -4573,6 +4672,16 @@ final class PlayerModel: ObservableObject {
         scheduleControlsHide(after: delay)
     }
 
+    /// Hides the panel on demand (Esc). Unlike the idle timer this ignores
+    /// `isPaused` and the hold set: it is an explicit user request.
+    func hideControls() {
+        debugTimeline("controls hidden (explicit)")
+        controlsTimer?.invalidate()
+        controlsTimer = nil
+        showControls = false
+        hideCursor()
+    }
+
     /// Playback ended (or an acceptance run froze the picture): keep the panel
     /// up until playback starts again, whatever the idle timer says.
     private func pinControls() {
@@ -4660,10 +4769,15 @@ final class PlayerModel: ObservableObject {
     /// Hides the panel unless something still needs it on screen. The timer may
     /// have fired just before the mouse entered the panel, so the hold set is
     /// re-checked here and a queued tick can never hide controls the user is
-    /// interacting with. Pausing no longer pins the panel: it fades out like
-    /// during playback and comes back on the next mouse move.
+    /// interacting with.
+    ///
+    /// A paused player keeps its panel and cursor: without a visible play button
+    /// the picture is an unresponsive-looking rectangle, and on a 0.9.13 build
+    /// that auto-hid on pause the only way back was moving the mouse. Playback
+    /// still fades the panel out as before.
     private func hideControlsIfIdle(hideCursor shouldHideCursor: Bool = true) {
         guard showControls,
+              !isPaused,
               chromeHolds.isEmpty,
               !isScrubbing,
               !controlsPinned,

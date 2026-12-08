@@ -7,6 +7,7 @@ import SwiftUI
 /// episode only updates this page; playback starts from the play button.
 struct JellyfinDetailPage: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let source: JellyfinSource
     let itemID: String
     let initialEpisodeID: String?
@@ -220,7 +221,7 @@ struct JellyfinDetailPage: View {
                 if isPlaybackLoading { ProgressView().controlSize(.small).tint(.white) }
                 if let source = currentSource {
                     Text(versionText(source))
-                        .font(.system(size: 10.5, design: .monospaced))
+                        .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(textColor.opacity(0.65))
                         .lineLimit(1)
                 }
@@ -328,7 +329,7 @@ struct JellyfinDetailPage: View {
                 }
                 .onChange(of: selectedEpisodeID) { _, newValue in
                     if let newValue {
-                        withAnimation(.easeInOut(duration: 0.18)) {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
                             proxy.scrollTo(newValue, anchor: .center)
                         }
                     }
@@ -374,6 +375,16 @@ struct JellyfinDetailPage: View {
                     RoundedRectangle(cornerRadius: 8)
                         .stroke(selected ? Theme.accent : Color.clear, lineWidth: 2)
                 )
+                .overlay(alignment: .topTrailing) {
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(Theme.background, Theme.accent)
+                            .padding(5)
+                            .accessibilityHidden(true)
+                    }
+                }
 
                 Text([episode.episodeLabel, episode.name].compactMap { $0 }.joined(separator: " · "))
                     .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
@@ -382,7 +393,7 @@ struct JellyfinDetailPage: View {
                     .frame(width: 172, alignment: .leading)
                 if let overview = episode.overview, !overview.isEmpty {
                     Text(overview)
-                        .font(.system(size: 10))
+                        .font(.system(size: 11))
                         .foregroundStyle(Theme.secondary)
                         .lineLimit(2)
                         .frame(width: 172, alignment: .leading)
@@ -392,6 +403,7 @@ struct JellyfinDetailPage: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(episode.episodeLabel ?? "") \(episode.name)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func watchProgress(_ episode: JellyfinItem) -> Double {
@@ -480,13 +492,13 @@ struct JellyfinDetailPage: View {
             .frame(width: 56, height: 56)
             .clipShape(Circle())
             Text(person.name)
-                .font(.system(size: 10.5, weight: .medium))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(Theme.text)
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
                 .frame(width: 72)
             Text(roleLabel(person))
-                .font(.system(size: 9.5))
+                .font(.system(size: 11))
                 .foregroundStyle(Theme.secondary)
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
@@ -558,18 +570,18 @@ struct JellyfinDetailPage: View {
                         ForEach(summary.detailLines, id: \.0) { pair in
                             HStack(alignment: .top, spacing: 12) {
                                 Text(pair.0)
-                                    .font(.system(size: 10.5, weight: .medium))
+                                    .font(.system(size: 11, weight: .medium))
                                     .foregroundStyle(Theme.secondary)
                                     .frame(width: 74, alignment: .leading)
                                 Text(pair.1)
-                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(Theme.text)
                                 Spacer(minLength: 0)
                             }
                         }
                         if summary.detailLines.isEmpty {
                             Text("服务器没有返回更多参数")
-                                .font(.system(size: 10.5))
+                                .font(.system(size: 11))
                                 .foregroundStyle(Theme.secondary)
                         }
                     }

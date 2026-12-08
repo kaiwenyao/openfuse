@@ -58,8 +58,29 @@ final class ImageLoader {
     private let session: URLSession
     private let debugLogURL: URL?
     private let debugQueue = DispatchQueue(label: "openfuse.images.log", qos: .utility)
-    private var inFlight: [String: Task<(Data, Source, Int), Error>] = [:]
+    /// One unit of work per cache identity, plus how many callers are still
+    /// waiting on it. Reference counting is what makes cancellation possible:
+    /// an unstructured `Task` never notices that every card which asked for it
+    /// has scrolled out of view.
+    private struct InFlight {
+        let task: Task<(Data, Source, Int), Error>
+        var waiters: Int
+    }
+
+    /// Idempotent release token, so the cancellation handler and the normal
+    /// `defer` cannot both decrement the waiter count.
+    private final class WaiterFlag {
+        var released = false
+    }
+
+    private var inFlight: [String: InFlight] = [:]
     private var failures: [String: Date] = [:]
+    /// Pruning enumerates and `stat`s the whole cache directory, so doing it
+    /// after every write meant ~1500 stat calls per downloaded poster.
+    private var writesSincePrune = 0
+    private static let pruneInterval = 32
+    /// Caps concurrent ImageIO decodes; see `decode(_:maxPixelSize:)`.
+    nonisolated private static let decodeGate = DecodeGate(limit: 3)
     private(set) var lastOutcome: Outcome?
     private(set) var statistics: [Source: Int] = [:]
 
@@ -150,31 +171,77 @@ final class ImageLoader {
             throw LoadError.negative
         }
         let diskFile = diskDirectory.appendingPathComponent(key + ".img")
+
         if url.isFileURL {
-            let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value
-            if let data, !data.isEmpty { return (data, .file, 0) }
-            throw LoadError.badData
+            // Local frames are the hottest image path in the app: the same
+            // episode still appears in the strip and in the continue-watching
+            // card. This branch used to return *before* the in-flight table was
+            // consulted, so that file was read and decoded twice in parallel.
+            return try await shared(key: key, url: url) {
+                guard let data = await Task.detached(priority: .userInitiated, operation: { try? Data(contentsOf: url) }).value,
+                      !data.isEmpty
+                else { throw LoadError.badData }
+                return (data, .file, 0)
+            }
         }
+
         let diskData = await Task.detached(priority: .userInitiated, operation: { try? Data(contentsOf: diskFile) }).value
         if let data = diskData, !data.isEmpty {
             return (data, .disk, 0)
         }
-        if let existing = inFlight[key] {
-            return try await existing.value
-        }
-        let task = Task { @MainActor [weak self] in
+
+        return try await shared(key: key, url: url) { [weak self] in
             guard let self else { throw CancellationError() }
             return try await self.download(url: url, diskFile: diskFile)
         }
-        inFlight[key] = task
-        defer { inFlight[key] = nil }
+    }
+
+    /// Runs `operation` once per cache identity no matter how many callers ask
+    /// at the same time, and cancels it once the last waiter is gone.
+    private func shared(
+        key: String,
+        url: URL,
+        operation: @escaping @Sendable () async throws -> (Data, Source, Int)
+    ) async throws -> (Data, Source, Int) {
+        let task: Task<(Data, Source, Int), Error>
+        if let existing = inFlight[key] {
+            task = existing.task
+            inFlight[key]?.waiters += 1
+        } else {
+            let created = Task { try await operation() }
+            task = created
+            inFlight[key] = InFlight(task: created, waiters: 1)
+        }
+
+        let flag = WaiterFlag()
+        defer { releaseWaiter(key, flag: flag) }
+
         do {
-            return try await task.value
+            return try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                // A card scrolled out of view. If it was the last one, stop the
+                // download/decode instead of letting it finish behind the user.
+                Task { @MainActor [weak self] in self?.releaseWaiter(key, flag: flag) }
+            }
         } catch {
             failures[key] = Date()
             let failure = error as? Failure
             record(url: url, maxPixelSize: 0, source: .failure, ms: 0, bytes: 0, retries: failure?.retries ?? 0)
             throw error
+        }
+    }
+
+    private func releaseWaiter(_ key: String, flag: WaiterFlag) {
+        guard !flag.released else { return }
+        flag.released = true
+        guard var entry = inFlight[key] else { return }
+        entry.waiters -= 1
+        if entry.waiters <= 0 {
+            inFlight[key] = nil
+            entry.task.cancel()
+        } else {
+            inFlight[key] = entry
         }
     }
 
@@ -196,8 +263,15 @@ final class ImageLoader {
                 guard !data.isEmpty else { throw LoadError.badData }
                 await Task.detached(priority: .utility) {
                     try? data.write(to: diskFile, options: .atomic)
-                    Self.prune(directory: diskFile.deletingLastPathComponent())
                 }.value
+                writesSincePrune += 1
+                if writesSincePrune >= Self.pruneInterval {
+                    writesSincePrune = 0
+                    let directory = diskFile.deletingLastPathComponent()
+                    await Task.detached(priority: .utility) {
+                        Self.prune(directory: directory)
+                    }.value
+                }
                 return (data, .network, attempt - 1)
             } catch {
                 let status = Self.status(of: error)
@@ -248,7 +322,11 @@ final class ImageLoader {
     // MARK: - Decode and disk housekeeping
 
     nonisolated static func decode(_ data: Data, maxPixelSize: Int) async -> NSImage? {
-        await Task.detached(priority: .userInitiated) {
+        // Three at a time. Flick-scrolling a 200-item folder used to spawn one
+        // unbounded ImageIO decode per card, which is what starved the main
+        // thread and turned scrolling into stutter.
+        await decodeGate.acquire()
+        let image: NSImage? = await Task.detached(priority: .userInitiated) { () -> NSImage? in
             guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -261,6 +339,8 @@ final class ImageLoader {
             }
             return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
         }.value
+        await decodeGate.release()
+        return image
     }
 
     nonisolated private static func prune(directory: URL) {
@@ -329,5 +409,38 @@ final class ImageLoader {
             URLQueryItem(name: item.name, value: ImageLoadPolicy.volatileQueryItems.contains(item.name.lowercased()) ? "REDACTED" : item.value)
         }
         return components?.url?.absoluteString ?? url.absoluteString
+    }
+}
+
+/// Counting semaphore for image decoding.
+///
+/// `ImageLoader.decode` is `nonisolated static`, so an actor is the natural
+/// place to hold the counter; the releaser hands its slot straight to the next
+/// waiter instead of decrementing and re-incrementing.
+actor DecodeGate {
+    private let limit: Int
+    private var active = 0
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    init(limit: Int) {
+        self.limit = max(1, limit)
+    }
+
+    func acquire() async {
+        if active < limit {
+            active += 1
+            return
+        }
+        await withCheckedContinuation { continuation in
+            waiters.append(continuation)
+        }
+    }
+
+    func release() {
+        if waiters.isEmpty {
+            active = max(0, active - 1)
+        } else {
+            waiters.removeFirst().resume()
+        }
     }
 }

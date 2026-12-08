@@ -37,6 +37,9 @@ struct WebDAVBrowserView: View {
     @State private var showRawFiles = false
     @State private var seasonPreview: DirectoryMetadata?
     @State private var seasonPreviewEntry: RemoteEntry?
+    @State private var gridWidth: CGFloat = 0
+    /// Roving focus across the poster grid (see `GridFocus.swift`).
+    @FocusState private var focusedPath: String?
     /// Settings › 影视资料. A change re-resolves the directory on screen so an
     /// open season page switches language without being re-entered.
     @AppStorage(MetadataLanguage.settingsKey) private var metadataLanguage = MetadataLanguage.systemIdentifier
@@ -119,6 +122,8 @@ struct WebDAVBrowserView: View {
                     .background(Theme.elevated, in: Circle())
             }
             .buttonStyle(.plain)
+            .help(nav.isRoot ? "关闭来源" : "返回上一级")
+            .accessibilityLabel(nav.isRoot ? "关闭来源" : "返回上一级")
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(source.name)
@@ -178,6 +183,7 @@ struct WebDAVBrowserView: View {
             }
             .buttonStyle(.plain)
             .help("刷新")
+            .accessibilityLabel("刷新目录")
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 16)
@@ -226,7 +232,10 @@ struct WebDAVBrowserView: View {
                     .foregroundStyle(Theme.secondary)
                 Spacer()
             }
-        } else if isSeasonDetail && !showRawFiles {
+        } else if isSeasonDetail && !showRawFiles && (directoryMetadata != nil || metadataLoading) {
+            // The skeleton is only shown while the metadata is genuinely in
+            // flight; if the request fails we fall back to the file grid rather
+            // than leaving the user on a placeholder forever.
             seasonDetailPage
         } else if let preview = seasonPreview, let seasonEntry = seasonPreviewEntry, !showRawFiles {
             singleSeasonPoster(preview: preview, seasonEntry: seasonEntry)
@@ -243,15 +252,34 @@ struct WebDAVBrowserView: View {
                     .padding(.top, 12)
                     .padding(.bottom, 6)
                 } else if metadataLoading, hasVideos {
-                    HStack(spacing: 8) {
+                    // Same geometry as `DirectoryMetadataHeader` (62x93 poster,
+                    // 12/6 vertical padding). The old shrink-wrapped spinner row
+                    // was ~77pt shorter, so everything above the fold jumped when
+                    // the metadata landed mid-scroll.
+                    HStack(alignment: .top, spacing: 14) {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Theme.elevated)
+                            .frame(width: 62, height: 93)
+                        VStack(alignment: .leading, spacing: 6) {
+                            RoundedRectangle(cornerRadius: 5).fill(Theme.elevated)
+                                .frame(width: 180, height: 16)
+                            RoundedRectangle(cornerRadius: 5).fill(Theme.elevated)
+                                .frame(width: 90, height: 11)
+                            RoundedRectangle(cornerRadius: 5).fill(Theme.elevated)
+                                .frame(width: 260, height: 10)
+                            RoundedRectangle(cornerRadius: 5).fill(Theme.elevated)
+                                .frame(width: 210, height: 10)
+                            Spacer(minLength: 0)
+                        }
+                        .frame(height: 93, alignment: .top)
+                        Spacer(minLength: 0)
                         ProgressView().controlSize(.small)
-                        Text("正在匹配影视资料…")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(Theme.secondary)
-                        Spacer()
                     }
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 10)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 12)
+                    .padding(.bottom, 6)
+                    .accessibilityElement()
+                    .accessibilityLabel("正在匹配影视资料")
                 } else if hasVideos {
                     HStack {
                         Text("未匹配到影视资料，点按即可播放")
@@ -269,23 +297,46 @@ struct WebDAVBrowserView: View {
 
                 layoutBar
 
-                ScrollView {
-                    if layout == .grid {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 230), spacing: 18, alignment: .top)], spacing: 20) {
-                            ForEach(visibleEntries) { entry in card(entry) }
-                        }
-                        .padding(.horizontal, 22)
-                        .padding(.vertical, 12)
-                    } else {
-                        LazyVStack(spacing: 0) {
-                            ForEach(visibleEntries) { entry in
-                                row(entry)
-                                Divider().overlay(Theme.stroke.opacity(0.5))
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        let paths = visibleEntries.map(\.path)
+                        let columns = layout == .grid
+                            ? adaptiveColumnCount(width: gridWidth, minimum: 170, spacing: 18)
+                            : 1
+                        let reveal: (String) -> Void = { target in
+                            withAnimation(Theme.reduceMotion ? nil : .easeInOut(duration: 0.15)) {
+                                proxy.scrollTo(target, anchor: .center)
                             }
                         }
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 8)
+                        if layout == .grid {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 230), spacing: 18, alignment: .top)], spacing: 20) {
+                                ForEach(visibleEntries) { entry in
+                                    card(entry)
+                                        .id(entry.path)
+                                        .gridFocus(id: entry.path, paths: paths, columns: columns, focused: $focusedPath, reveal: reveal)
+                                }
+                            }
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 12)
+                            .background {
+                                GeometryReader { geo in
+                                    Color.clear.preference(key: GridWidthKey.self, value: geo.size.width)
+                                }
+                            }
+                        } else {
+                            LazyVStack(spacing: 0) {
+                                ForEach(visibleEntries) { entry in
+                                    row(entry)
+                                        .id(entry.path)
+                                        .gridFocus(id: entry.path, paths: paths, columns: columns, focused: $focusedPath, reveal: reveal)
+                                    Divider().overlay(Theme.stroke.opacity(0.5))
+                                }
+                            }
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 8)
+                        }
                     }
+                    .onPreferenceChange(GridWidthKey.self) { gridWidth = $0 }
                 }
             }
         }
@@ -303,8 +354,14 @@ struct WebDAVBrowserView: View {
                 .foregroundStyle(Theme.secondary)
             Spacer()
             Picker("布局", selection: $layout) {
-                Image(systemName: "square.grid.2x2").tag(BrowserLayout.grid)
-                Image(systemName: "list.bullet").tag(BrowserLayout.list)
+                // 裸 Image 的分段控件会读作 "Square Grid 2x2" / "List Bullet"。
+                // 用 Label + .iconOnly 让 VoiceOver 读中文。
+                Label("网格", systemImage: "square.grid.2x2")
+                    .labelStyle(.iconOnly)
+                    .tag(BrowserLayout.grid)
+                Label("列表", systemImage: "list.bullet")
+                    .labelStyle(.iconOnly)
+                    .tag(BrowserLayout.list)
             }
             .pickerStyle(.segmented)
             .frame(width: 92)
@@ -314,10 +371,22 @@ struct WebDAVBrowserView: View {
         .padding(.vertical, 4)
     }
 
+    /// Decided from the listing, not from the metadata.
+    ///
+    /// Waiting for `directoryMetadata` rendered the plain file grid first and
+    /// then swapped the entire page for the season page, which read as a
+    /// reload and let a click land on the wrong thing. The folder name plus a
+    /// non-empty episode list is enough to know what page this is; the metadata
+    /// only fills in title, poster and synopsis.
     private var isSeasonDetail: Bool {
-        guard let metadata = directoryMetadata, metadata.work.kind == .series,
-              !episodeEntries.isEmpty else { return false }
-        return VideoNaming.seasonNumber(fromFolder: (currentPath as NSString).lastPathComponent) != nil
+        guard !episodeEntries.isEmpty else { return false }
+        guard VideoNaming.seasonNumber(fromFolder: (currentPath as NSString).lastPathComponent) != nil else { return false }
+        // A movie folder can hold several videos too; once the metadata is in,
+        // it has the final say.
+        if let metadata = directoryMetadata {
+            return metadata.work.kind == .series
+        }
+        return true
     }
 
     private var episodeEntries: [RemoteEntry] {
@@ -330,6 +399,59 @@ struct WebDAVBrowserView: View {
 
     private var selectedEpisodeEntry: RemoteEntry? {
         episodeEntries.first { $0.path == selectedEpisodePath } ?? episodeEntries.first
+    }
+
+
+    /// Same geometry as the loaded page, so the hero and the episode strip do
+    /// not shove the page around when the metadata arrives.
+    private var seasonDetailSkeleton: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .top, spacing: 20) {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Theme.elevated)
+                        .frame(width: 150, height: 225)
+                    VStack(alignment: .leading, spacing: 10) {
+                        RoundedRectangle(cornerRadius: 6).fill(Theme.elevated)
+                            .frame(width: 240, height: 26)
+                        RoundedRectangle(cornerRadius: 5).fill(Theme.elevated)
+                            .frame(width: 150, height: 12)
+                        RoundedRectangle(cornerRadius: 5).fill(Theme.elevated)
+                            .frame(width: 320, height: 11)
+                        RoundedRectangle(cornerRadius: 5).fill(Theme.elevated)
+                            .frame(width: 280, height: 11)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(height: 225, alignment: .top)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 24)
+
+                HStack {
+                    Text("剧集").font(.system(size: 14, weight: .semibold))
+                    Spacer()
+                }
+                .padding(.horizontal, 24)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 12) {
+                        ForEach(episodeEntries) { _ in
+                            VStack(alignment: .leading, spacing: 5) {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(Theme.elevated)
+                                    .frame(width: 168, height: 94)
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(Theme.elevated)
+                                    .frame(width: 120, height: 11)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 4)
+        }
     }
 
     @ViewBuilder
@@ -350,7 +472,7 @@ struct WebDAVBrowserView: View {
                                 HStack(spacing: 8) {
                                     Text(metadata.matchNote ?? "网络不可用，显示本地资料")
                                         .font(.system(size: 11))
-                                        .foregroundStyle(Color.orange.opacity(0.85))
+                                        .foregroundStyle(Theme.warning)
                                     Button("重试") { Task { await retryMetadata() } }
                                         .buttonStyle(.plain)
                                         .font(.system(size: 11, weight: .semibold))
@@ -383,7 +505,7 @@ struct WebDAVBrowserView: View {
                                 }
                                 .buttonStyle(.plain)
                                 Text(technicalLine(for: entry))
-                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(Theme.secondary)
                             }
                         }
@@ -415,7 +537,7 @@ struct WebDAVBrowserView: View {
                             Text(episodeTitle(selected, metadata: metadata))
                                 .font(.system(size: 13, weight: .medium))
                                 .textSelection(.enabled)
-                            Text(selected.name).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.secondary)
+                            Text(selected.name).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.secondary)
                             // The synopsis belongs to this file's season and episode number, so
                             // switching the strip selection switches the text with it.
                             if let overview = metadataEpisode(for: selected)?.overview, !overview.isEmpty {
@@ -444,6 +566,8 @@ struct WebDAVBrowserView: View {
                 }
                 .padding(.vertical, 18)
             }
+        } else {
+            seasonDetailSkeleton
         }
     }
 
@@ -568,7 +692,7 @@ struct WebDAVBrowserView: View {
             if !ratings.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(ratings, id: \.self) { rating in
-                        Text(rating).font(.system(size: 10.5, weight: .semibold))
+                        Text(rating).font(.system(size: 11, weight: .semibold))
                             .padding(.horizontal, 8).padding(.vertical, 4)
                             .background(Theme.elevated, in: Capsule())
                     }
@@ -669,11 +793,12 @@ struct WebDAVBrowserView: View {
                 playError = nil
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Theme.secondary)
             }
             .buttonStyle(.plain)
             .help("关闭提示")
+            .accessibilityLabel("关闭播放错误提示")
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 9)
@@ -741,8 +866,8 @@ struct WebDAVBrowserView: View {
                             Text(entry.fileExtension.uppercased())
                         }
                     }
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Theme.secondary.opacity(0.85))
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.secondary)
                 }
                 Spacer()
                 if opening == entry.path {
@@ -913,13 +1038,18 @@ struct WebDAVBrowserView: View {
                             RoundedRectangle(cornerRadius: 8).fill(Theme.elevated)
                             Image(systemName: "folder.fill")
                                 .font(.system(size: 30, weight: .regular))
-                                .foregroundStyle(Theme.accent.opacity(0.78))
+                                .foregroundStyle(Theme.accent)
                         }
                     } else if metadataEpisode(for: entry) != nil {
+                        // Geometry-driven bucket: the grid card is adaptive
+                        // 170–230pt, so a flat 256px was a ~1.8x upscale on
+                        // Retina and the poster read as a bad server image.
+                        let posterPixels = ImageLoadPolicy.maxPixelSize(pointSize: 230)
                         RemoteImage(candidates: [localEpisodePicture(for: entry),
                                                  metadataEpisode(for: entry)?.stillURL.flatMap(URL.init(string:)),
                                                  directoryMetadata?.work.posterURL.flatMap(URL.init(string:))]
-                                        .compactMap { $0 }, maxPixelSize: 256) {
+                                        .compactMap { $0 },
+                                    maxPixelSize: posterPixels) {
                             ZStack {
                                 Theme.elevated
                                 Image(systemName: "film").font(.system(size: 26)).foregroundStyle(Theme.secondary)
@@ -946,7 +1076,7 @@ struct WebDAVBrowserView: View {
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(entry.isDirectory ? "文件夹" : byteString(entry.size))
-                    .font(.system(size: 10.5)).foregroundStyle(Theme.secondary)
+                    .font(.system(size: 11)).foregroundStyle(Theme.secondary)
             }
             .contentShape(Rectangle())
         }
@@ -1039,7 +1169,7 @@ struct OverviewLanguageHint: View {
     var body: some View {
         if let text {
             Text(text)
-                .font(.system(size: 10.5))
+                .font(.system(size: 11))
                 .foregroundStyle(Theme.secondary)
         }
     }
@@ -1089,6 +1219,19 @@ private struct EpisodeStripCard: View {
                 .frame(width: 168, height: 94)
                 .clipShape(RoundedRectangle(cornerRadius: 7))
                 .overlay(RoundedRectangle(cornerRadius: 7).stroke(isSelected ? Theme.accent : .clear, lineWidth: 2))
+                // A tinted border and tinted title are invisible to anyone who
+                // cannot separate the hue; the badge and the trait carry the
+                // same information without relying on colour.
+                .overlay(alignment: .topTrailing) {
+                    if isSelected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(Theme.background, Theme.accent)
+                            .padding(5)
+                            .accessibilityHidden(true)
+                    }
+                }
                 Text(title)
                     .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? Theme.accent : Theme.text)
@@ -1098,6 +1241,7 @@ private struct EpisodeStripCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .task(id: entry.path) { await captureFrameIfNeeded() }
     }
 
@@ -1120,7 +1264,7 @@ private struct EpisodeStripCard: View {
             if let episodeNumber {
                 Text(String(format: "%02d", episodeNumber))
                     .font(.system(size: 26, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Theme.secondary.opacity(0.85))
+                    .foregroundStyle(Theme.secondary)
             } else {
                 Image(systemName: "film.fill").foregroundStyle(Theme.secondary)
             }
@@ -1159,7 +1303,7 @@ private struct DirectoryMetadataHeader: View {
                     HStack(spacing: 6) {
                         ForEach(metadata.work.allRatings, id: \.self) { rating in
                             Text(rating)
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.system(size: 11, weight: .semibold))
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
                                 .background(Theme.elevated, in: Capsule())
@@ -1189,10 +1333,10 @@ private struct DirectoryMetadataHeader: View {
                     .disabled(loading)
                     Spacer()
                     Text("\(multiMovie ? "\(metadata.movieWorks?.count ?? 0) 部影片" : (metadata.work.kind == .movie ? "影片" : "剧集")) · \(metadata.matchNote ?? metadata.sourceLabel)")
-                        .font(.system(size: 10))
+                        .font(.system(size: 11))
                         .foregroundStyle(metadata.matchState == "networkFailure" || metadata.matchState == "noCandidates"
-                                         ? Color.orange.opacity(0.85)
-                                         : Theme.secondary.opacity(0.7))
+                                         ? Theme.warning
+                                         : Theme.secondary)
                 }
             }
             Spacer(minLength: 0)
@@ -1232,6 +1376,11 @@ struct AddSourceSheet: View {
     @State private var errorMessage: String?
     @State private var warningMessage: String?
     @State private var sessionOnly = CredentialStore.defaultMode == .session
+    /// Set when the user closes the sheet mid-submit. The in-flight request is
+    /// not cancellable (a PROPFIND may already be on the wire), but its result
+    /// must not dismiss an already-closed sheet or drag the user into a source
+    /// they believed they had cancelled.
+    @State private var cancelled = false
 
     init(existing: WebDAVSource? = nil) {
         self.existing = existing
@@ -1256,8 +1405,11 @@ struct AddSourceSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("取消") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
+                Button("取消") {
+                    cancelled = true
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
             }
 
             Form {
@@ -1268,17 +1420,13 @@ struct AddSourceSheet: View {
                     .disabled(isUpdate)
                 TextField("用户名", text: $username)
                     .disabled(isUpdate)
-                SecureField("密码", text: $password)
+                SecureField(isUpdate ? "新密码（必填）" : "密码", text: $password)
                 Toggle("仅本次会话（不写入 Keychain，退出后需重新输入）", isOn: $sessionOnly)
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
 
-            if let errorMessage {
-                Text(errorMessage)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.red)
-            }
+            CredentialForm.ErrorLine(message: errorMessage)
             if let warningMessage {
                 // A source that only exists in memory must not be dismissed
                 // silently: the user has to know the password will be asked for
@@ -1286,7 +1434,7 @@ struct AddSourceSheet: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(warningMessage)
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Theme.warning)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack {
                         Spacer()
@@ -1303,15 +1451,18 @@ struct AddSourceSheet: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                 Spacer()
-                if isBusy {
-                    ProgressView().controlSize(.small)
-                }
                 if warningMessage == nil {
-                    Button(isUpdate ? "验证并保存" : "连接并保存") {
+                    Button {
                         Task { await submit() }
+                    } label: {
+                        CredentialForm.SubmitLabel(title: isUpdate ? "验证并保存" : "连接并保存", busy: isBusy)
                     }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(isBusy || url.isEmpty)
+                    // `url` is prefilled from the existing source and the other
+                    // fields are disabled, so `url.isEmpty` alone left 验证并保存
+                    // enabled with an empty password — and `CredentialStore.save`
+                    // would overwrite the working Keychain password with "".
+                    .disabled(isBusy || url.isEmpty || (isUpdate && password.isEmpty))
                 }
             }
         }
@@ -1319,6 +1470,8 @@ struct AddSourceSheet: View {
         .frame(width: 560)
         .background(Theme.background)
         .onAppear { scheduleAutofill() }
+        // A half-typed server URL / username / password must not vanish on Esc.
+        .protectTypedCredentials(!name.isEmpty || !url.isEmpty || !username.isEmpty || !password.isEmpty)
     }
 
     /// Acceptance hook (`OPENFUSE_ADD_SOURCE_AUTOFILL=名称|地址|用户|密码`).
@@ -1349,6 +1502,15 @@ struct AddSourceSheet: View {
             rememberInKeychain: !sessionOnly
         )
         isBusy = false
+        // Cancelled while the request was in flight: the source may exist now,
+        // but navigating would contradict the cancel. Say so instead of
+        // silently dropping the user somewhere they did not ask to go.
+        guard !cancelled else {
+            if let source = outcome?.source {
+                model.showStatus("已添加 \(source.name)，可从侧栏打开")
+            }
+            return
+        }
         switch SourceFormStep.step(for: outcome, statusMessage: model.statusMessage) {
         case .close:
             dismiss()
@@ -1408,7 +1570,7 @@ private struct DirectoryDetailPanel: View {
                                 HStack(spacing: 6) {
                                     ForEach(metadata.work.allRatings, id: \.self) { rating in
                                         Text(rating)
-                                            .font(.system(size: 10.5, weight: .semibold))
+                                            .font(.system(size: 11, weight: .semibold))
                                             .padding(.horizontal, 8)
                                             .padding(.vertical, 4)
                                             .background(Theme.elevated, in: Capsule())
@@ -1417,8 +1579,8 @@ private struct DirectoryDetailPanel: View {
                             }
                             if let imdbID = metadata.work.imdbID {
                                 Text("IMDb ID \(imdbID)")
-                                    .font(.system(size: 10, design: .monospaced))
-                                    .foregroundStyle(Theme.secondary.opacity(0.7))
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(Theme.secondary)
                             }
                             if !multiMovie, let overview = metadata.work.overview, !overview.isEmpty {
                                 ExpandableOverview(text: overview, collapsedLines: 4, fontSize: 12)
@@ -1449,7 +1611,7 @@ private struct DirectoryDetailPanel: View {
                                         }
                                         if let rating = episode.rating {
                                             Text("TMDB \(String(format: "%.1f", rating))/10")
-                                                .font(.system(size: 9.5, weight: .semibold))
+                                                .font(.system(size: 11, weight: .semibold))
                                                 .foregroundStyle(Theme.secondary)
                                         }
                                     }

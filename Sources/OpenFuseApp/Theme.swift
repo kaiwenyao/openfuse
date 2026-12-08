@@ -1,7 +1,8 @@
 import AppKit
+import OpenFuseCore
 import SwiftUI
 
-/// 用户可选的外观。默认明亮；选择写入 UserDefaults，重启后保留。
+/// 用户可选的外观。默认跟随系统；选择写入 UserDefaults，重启后保留。
 enum AppTheme: String, CaseIterable, Identifiable {
     case light
     case dark
@@ -28,18 +29,31 @@ enum AppTheme: String, CaseIterable, Identifiable {
     }
 
     var appearance: NSAppearance? {
+        // A named appearance does not carry the system's high-contrast variant,
+        // so an explicitly chosen light/dark theme would silently opt AppKit
+        // (menus, sliders, text fields, NSOpenPanel) out of Increase Contrast.
+        let highContrast = Theme.increaseContrast
         switch self {
-        case .light: return NSAppearance(named: .aqua)
-        case .dark: return NSAppearance(named: .darkAqua)
-        case .system: return nil
+        case .light:
+            return NSAppearance(named: highContrast ? .accessibilityHighContrastAqua : .aqua)
+        case .dark:
+            return NSAppearance(named: highContrast ? .accessibilityHighContrastDarkAqua : .darkAqua)
+        case .system:
+            return nil
         }
     }
 
-    /// 已保存的外观；没有记录时使用明亮。
+    /// 已保存的外观；没有记录时跟随系统。
+    ///
+    /// 0.4.0 deliberately defaulted to light. macOS convention — and the
+    /// `dark-mode` guidance — is to respect the system preference unless the
+    /// user explicitly overrides it; a dark-mode user got a light app on first
+    /// launch, and the light palette is the one that needed the contrast fixes.
+    /// An absent key already means "never chose", so no migration is needed.
     static var stored: AppTheme {
         guard let raw = UserDefaults.standard.string(forKey: storageKey),
               let theme = AppTheme(rawValue: raw)
-        else { return .light }
+        else { return .system }
         return theme
     }
 
@@ -57,27 +71,117 @@ enum AppTheme: String, CaseIterable, Identifiable {
 /// 主题色板。每个色值都带明亮/深色两份，随当前外观解析，
 /// 因此现有 `Theme.xxx` 静态引用无需感知外观即可正确换肤。
 enum Theme {
-    static let background = palette(light: 0xF5F6F8, dark: 0x0B0D11)
-    static let backgroundAlt = palette(light: 0xE9EEF6, dark: 0x0E1219)
-    static let panel = palette(light: 0xFFFFFF, dark: 0x15181E)
-    static let elevated = palette(light: 0xE8EDF3, dark: 0x1D2128)
-    static let accent = palette(light: 0x0B6FD1, dark: 0x5CC7FA)
-    static let warm = palette(light: 0xB26A00, dark: 0xFAB840)
-    static let text = palette(light: 0x111820, dark: 0xEDF2FA)
-    static let secondary = palette(light: 0x5C6674, dark: 0x94A0B0)
+    static let background = palette(
+        .init(light: 0xF5F6F8, dark: 0x0B0D11),
+        contrastLight: 0xFFFFFF,
+        contrastDark: 0x000000
+    )
+    static let backgroundAlt = palette(ThemePalette.backgroundAlt)
+    static let panel = palette(
+        .init(light: 0xFFFFFF, dark: 0x15181E),
+        contrastLight: 0xFFFFFF,
+        contrastDark: 0x000000
+    )
+    static let elevated = palette(ThemePalette.elevated)
+    /// 主色。它同时被当作**填充**（播放键、进度条）和**文字/图标色**使用，
+    /// 所以每一个取值都必须在两种用法下达标：
+    /// 明亮 `#0A5FB8` 压在 accent@14% 的 tint 上 4.73、elevated 上 5.34、
+    /// backgroundAlt 上 5.39、白底 6.28；反白文字压在它上面 5.81。
+    static let accent = palette(ThemePalette.accent, contrastLight: 0x08477F)
+    /// 错误 / 警告。系统 `.red`（3.55）与 `.orange`（2.20）在明亮主题下是
+    /// 全应用最弱的文字，而它们恰好是唯一提示「出错了」的字符串。
+    static let danger = palette(ThemePalette.danger, contrastLight: 0x8C1D17)
+    static let warning = palette(ThemePalette.warning, contrastLight: 0x6B4000)
+    /// 剧集/评分的暖色点缀。明亮下 `#8A5100` 在背景上 5.96、panel 上 6.45。
+    static let warm = palette(ThemePalette.warm)
+    static let text = palette(
+        .init(light: 0x111820, dark: 0xEDF2FA),
+        contrastLight: 0x000000,
+        contrastDark: 0xFFFFFF
+    )
+    static let secondary = palette(
+        .init(light: 0x5C6674, dark: 0x94A0B0),
+        contrastLight: 0x2B323B,
+        contrastDark: 0xD5DEEA
+    )
     static let stroke = Color(nsColor: NSColor(name: nil) { appearance in
-        isDark(appearance)
+        if increaseContrast {
+            return isDark(appearance)
+                ? NSColor.white.withAlphaComponent(0.30)
+                : NSColor.black.withAlphaComponent(0.28)
+        }
+        return isDark(appearance)
             ? NSColor.white.withAlphaComponent(0.08)
             : NSColor.black.withAlphaComponent(0.10)
     })
+
+    /// 交互控件的边界（搜索框、可选中的分区）。`stroke` 是分组的装饰线，
+    /// 1.2:1 就够用；但输入框的范围必须能被看见，所以另开一档。
+    static let controlBorder = Color(nsColor: NSColor(name: nil) { appearance in
+        let alpha: CGFloat = increaseContrast ? 0.45 : 0.28
+        return isDark(appearance)
+            ? NSColor.white.withAlphaComponent(alpha)
+            : NSColor.black.withAlphaComponent(alpha)
+    })
+
+    /// 「显示 → 提高对比度」。
+    static var increaseContrast: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+    }
+
+    /// 「显示 → 减弱动态效果」。
+    static var reduceMotion: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    /// 「显示 → 降低透明度」。
+    static var reduceTransparency: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+    }
+
+    /// Semantic type scale.
+    ///
+    /// Every label in the app used a hard-coded `.font(.system(size:))` — 45x
+    /// size 12, 38x size 11, 30x size 10.5 — and the smallest tier sat at 9.5pt,
+    /// below the macOS 11pt reading baseline with no way to enlarge it. New and
+    /// touched code should use these roles; `caption` is the floor.
+    enum Font {
+        /// Page titles ("媒体库", "从这里开始").
+        static let pageTitle = SwiftUI.Font.system(size: 22, weight: .semibold)
+        /// Section headings inside a page.
+        static let sectionTitle = SwiftUI.Font.system(size: 14, weight: .semibold)
+        /// Card and row titles.
+        static let itemTitle = SwiftUI.Font.system(size: 13, weight: .semibold)
+        /// Default body copy.
+        static let body = SwiftUI.Font.system(size: 12.5)
+        /// Secondary copy and controls. Nothing goes below this.
+        static let caption = SwiftUI.Font.system(size: 11)
+        static let captionMedium = SwiftUI.Font.system(size: 11, weight: .medium)
+        static let captionSemibold = SwiftUI.Font.system(size: 11, weight: .semibold)
+        /// Technical lines (paths, timecodes, byte counts).
+        static let monoCaption = SwiftUI.Font.system(size: 11, design: .monospaced)
+        static let monoCaptionMedium = SwiftUI.Font.system(size: 11, weight: .medium, design: .monospaced)
+    }
 
     private static func isDark(_ appearance: NSAppearance) -> Bool {
         appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     }
 
-    private static func palette(light: UInt32, dark: UInt32) -> Color {
+    private static func palette(
+        _ pair: ThemePalette.Pair,
+        contrastLight: UInt32? = nil,
+        contrastDark: UInt32? = nil
+    ) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
-            NSColor(openFuseHex: isDark(appearance) ? dark : light)
+            let isDarkAppearance = isDark(appearance)
+            let wantsContrast = increaseContrast
+            let hex: UInt32
+            if wantsContrast, let override = isDarkAppearance ? contrastDark : contrastLight {
+                hex = override
+            } else {
+                hex = isDarkAppearance ? pair.dark : pair.light
+            }
+            return NSColor(openFuseHex: hex)
         })
     }
 }
@@ -98,9 +202,7 @@ struct CardHoverStyle: ViewModifier {
 
     private var active: Bool { hovering || forced }
 
-    private var reduceMotion: Bool {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    }
+    private var reduceMotion: Bool { Theme.reduceMotion }
 
     func body(content: Content) -> some View {
         let tint = row || reduceMotion

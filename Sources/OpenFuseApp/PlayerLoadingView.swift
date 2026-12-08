@@ -6,7 +6,40 @@ import SwiftUI
 struct PlayerLoadingView: View {
     @EnvironmentObject private var model: AppModel
 
+    /// Two honest stages rather than one static sentence: "resolving" while the
+    /// source is being read, "opening" once the engine exists.
+    private var stageLabel: String {
+        model.player == nil ? "正在解析来源…" : "正在打开视频…"
+    }
+
     var body: some View {
+        ZStack {
+            // The poster is usually still in `ImageLoader`'s memory cache —
+            // the user just clicked that card — so this is close to free and
+            // keeps the transition continuous instead of cutting to a spinner.
+            if let poster = model.loadingPosterURL {
+                RemoteImage(url: poster, maxPixelSize: 1024) {
+                    Color.clear
+                }
+                .scaledToFill()
+                .blur(radius: 26)
+                .opacity(0.34)
+                .overlay(Theme.background.opacity(0.55))
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+            }
+            content
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background.ignoresSafeArea())
+        .onChange(of: model.loadingError) { _, value in
+            if let value {
+                AccessibilityAnnouncer.announce(value, priority: .critical)
+            }
+        }
+    }
+
+    private var content: some View {
         VStack(spacing: 0) {
             HStack {
                 Button {
@@ -18,7 +51,8 @@ struct PlayerLoadingView: View {
                         .background(Theme.elevated, in: Circle())
                 }
                 .buttonStyle(.plain)
-                .help("取消")
+                .help("取消加载")
+                .accessibilityLabel("取消加载")
                 Spacer()
             }
             .padding(22)
@@ -60,9 +94,10 @@ struct PlayerLoadingView: View {
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(Theme.secondary)
                     }
-                    Text("正在准备播放…")
+                    Text(stageLabel)
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.secondary)
+                        .accessibilityLabel(stageLabel)
                 }
             }
             .frame(maxWidth: 520)
@@ -73,9 +108,13 @@ struct PlayerLoadingView: View {
                 .buttonStyle(.plain)
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(Theme.secondary)
-                .padding(.bottom, 24)
+                .contentShape(Rectangle())
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .padding(.bottom, 16)
+                .accessibilityLabel("取消加载")
+                .keyboardShortcut(.cancelAction)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.background.ignoresSafeArea())
     }
 }

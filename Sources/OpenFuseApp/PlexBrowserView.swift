@@ -32,7 +32,7 @@ struct PlexBrowserView: View {
                     if let errorText {
                         Text(errorText)
                             .font(.system(size: 12))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Theme.warning)
                     }
                     if isLoading {
                         ProgressView().tint(Theme.accent)
@@ -133,7 +133,7 @@ private struct PlexSectionView: View {
                 Text(section.title)
                     .font(.system(size: 26, weight: .bold))
                     .foregroundStyle(Theme.text)
-                if let errorText { Text(errorText).foregroundStyle(.orange) }
+                if let errorText { Text(errorText).foregroundStyle(Theme.warning) }
                 if loading { ProgressView().tint(Theme.accent) }
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
                     ForEach(items) { item in
@@ -150,7 +150,7 @@ private struct PlexSectionView: View {
                                     .lineLimit(2, reservesSpace: true)
                                     .multilineTextAlignment(.leading)
                                 if let year = item.year {
-                                    Text(String(year)).font(.system(size: 10.5)).foregroundStyle(Theme.secondary)
+                                    Text(String(year)).font(.system(size: 11)).foregroundStyle(Theme.secondary)
                                 }
                             }
                         }
@@ -243,7 +243,7 @@ private struct PlexMetadataView: View {
                                             let channels = stream.channels.map { " · \($0)ch" } ?? ""
                                             return name + channels
                                         }.joined(separator: " / "))
-                                            .font(.system(size: 10.5))
+                                            .font(.system(size: 11))
                                             .foregroundStyle(Theme.secondary)
                                     }
                                 }
@@ -258,7 +258,7 @@ private struct PlexMetadataView: View {
                         }
                     }
                 }
-                if let errorText { Text(errorText).foregroundStyle(.orange) }
+                if let errorText { Text(errorText).foregroundStyle(Theme.warning) }
                 if loading { ProgressView().tint(Theme.accent) }
                 if !children.isEmpty {
                     Text(metadata.type == "show" ? "季" : "集")
@@ -277,7 +277,7 @@ private struct PlexMetadataView: View {
                                                     Text(child.episodeLabel ?? "集")
                                                         .font(.system(size: 18, weight: .bold, design: .monospaced))
                                                     Text(child.title)
-                                                        .font(.system(size: 10))
+                                                        .font(.system(size: 11))
                                                         .lineLimit(2)
                                                 }
                                                 .foregroundStyle(Theme.text)
@@ -289,7 +289,7 @@ private struct PlexMetadataView: View {
                                             .frame(height: 220)
                                     }
                                     Text(child.episodeLabel ?? "集")
-                                        .font(.system(size: 10, design: .monospaced))
+                                        .font(.system(size: 11, design: .monospaced))
                                         .foregroundStyle(Theme.accent)
                                     Text(child.title)
                                         .font(.system(size: 12, weight: .semibold))

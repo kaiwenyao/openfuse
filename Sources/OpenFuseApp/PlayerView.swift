@@ -17,6 +17,7 @@ struct MPVSurface: NSViewRepresentable {
 
 struct PlayerView: View {
     @ObservedObject var player: PlayerModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var keyMonitor: Any?
     @State private var hitDebugMonitor: Any?
     @State private var rightClickMonitor: Any?
@@ -32,6 +33,20 @@ struct PlayerView: View {
                 .id(ObjectIdentifier(player.engine))
                 .ignoresSafeArea()
 
+            // A left click on the picture is the most basic player gesture:
+            // play/pause and bring the controls back. Without it a paused
+            // player — whose panel and cursor have both auto-hidden — is an
+            // unresponsive black rectangle. `MPVGLView.hitTest` returns nil, so
+            // this layer is the only left-click target; the chrome sits above
+            // it in the ZStack and still wins hit-testing.
+            Color.clear
+                .contentShape(Rectangle())
+                .ignoresSafeArea()
+                .onTapGesture {
+                    player.togglePlayPause(userInitiated: true)
+                    player.showControlsTemporarily()
+                }
+
             if player.showControls {
                 // Infuse shows its panel with no fade-in (`animated:NO`) and
                 // fades it out (`animated:YES`); a moving pointer should get
@@ -46,9 +61,9 @@ struct PlayerView: View {
             }
 
             PlayerCacheHUD(player: player)
-                .animation(.easeInOut(duration: 0.18), value: player.isBuffering)
-                .animation(.easeInOut(duration: 0.18), value: player.isOpening)
-                .animation(.easeInOut(duration: 0.18), value: player.isNetworkStalled)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: player.isBuffering)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: player.isOpening)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: player.isNetworkStalled)
 
             VStack {
                 Spacer()
@@ -66,7 +81,7 @@ struct PlayerView: View {
                         .allowsHitTesting(false)
                 }
             }
-            .animation(.easeInOut(duration: 0.16), value: player.showVolumeHUD)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: player.showVolumeHUD)
 
             if let status = player.statusMessage {
                 VStack {
@@ -94,7 +109,23 @@ struct PlayerView: View {
         .environment(\.colorScheme, .dark)
         .preferredColorScheme(.dark)
         .tint(.white)
-        .animation(.easeInOut(duration: 0.22), value: player.showControls)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: player.showControls)
+        // Every one of these states was drawn and never spoken.
+        .onChange(of: player.isBuffering) { _, value in
+            if value { AccessibilityAnnouncer.announce("缓冲中") }
+        }
+        .onChange(of: player.isReconnecting) { _, value in
+            if value { AccessibilityAnnouncer.announce("正在重新连接", priority: .critical) }
+        }
+        .onChange(of: player.isNetworkStalled) { _, value in
+            if value { AccessibilityAnnouncer.announce("连接中断，正在重试播放", priority: .critical) }
+        }
+        .onChange(of: player.showVolumeHUD) { _, value in
+            if value { AccessibilityAnnouncer.announce("音量 \(Int(player.volume.rounded()))%") }
+        }
+        .onChange(of: player.subtitleDelayNotice) { _, value in
+            if let value { AccessibilityAnnouncer.announce(value) }
+        }
         .onAppear {
             installKeyboardMonitor()
             installHitDebugMonitor()
@@ -211,6 +242,15 @@ struct PlayerView: View {
             if event.window !== NSApp.keyWindow { return event }
             // Never steal typing (none in the player today, but keep it safe).
             if NSApp.keyWindow?.firstResponder is NSTextView { return event }
+            // A sheet becomes the key window with an `attachedSheet`. Space has
+            // to activate the focused button there (and Return/Esc belong to the
+            // dialog), not toggle playback behind it.
+            if NSApp.keyWindow?.attachedSheet != nil { return event }
+            if NSApp.modalWindow != nil { return event }
+            // Arrow keys belong to any focused AppKit control (slider, stepper,
+            // segmented picker). Swallowing them made a focused control
+            // unreachable — a 2.1.2 keyboard trap.
+            if NSApp.keyWindow?.firstResponder is NSControl { return event }
             // Keyboard focus/use keeps the floating panel on screen; the
             // normal idle fade-out is re-armed after the key is handled.
             if !event.modifierFlags.contains(.command) {
@@ -249,14 +289,23 @@ struct PlayerView: View {
             }
             switch event.keyCode {
             case 53:
+                // Esc is the reflex "dismiss the thing I just opened" key, so it
+                // unwinds one layer at a time. It must never end the session:
+                // in windowed mode it used to call `stopAndClose()`, which meant
+                // a single stray keypress dropped playback (and in fullscreen it
+                // did something else entirely). Leaving the player is ⇧⌘B /
+                // the menu item, not Esc.
                 if player.showFolderList {
                     player.showFolderList = false
                     return nil
                 }
+                if player.showControls {
+                    player.hideControls()
+                    return nil
+                }
                 if NSApp.keyWindow?.styleMask.contains(.fullScreen) == true {
-                    NSApp.keyWindow?.toggleFullScreen(nil)
-                } else {
-                    player.stopAndClose()
+                    player.toggleFullScreen()
+                    return nil
                 }
                 return nil
             case 3:
@@ -296,6 +345,58 @@ extension PlayerKeyModifiers {
 /// with the title bar reduced to the work name and season/episode. It only
 /// hit-tests the controls it actually draws; the rest of the video canvas
 /// keeps receiving interactions.
+/// Shared treatment for the panel's icon-only buttons.
+///
+/// The panel floats over arbitrary video, so a bare 26pt glyph gave no
+/// pre-click affordance and no post-click confirmation — users double-clicked
+/// because nothing acknowledged the first click. Hover and press now fill a
+/// circle behind the glyph, and keyboard focus strokes a 2pt accent ring
+/// (≈9:1 against the panel, well over the 3:1 non-text minimum).
+///
+/// The minimum target is 34pt, above the 24pt WCAG 2.5.8 floor, while the glyph
+/// keeps its designed size.
+struct PlayerIconButtonStyle: ButtonStyle {
+    /// Fill shown when the pointer is not over the button. The title-bar
+    /// buttons need a resting circle to read as tappable at all; the transport
+    /// row prefers to stay invisible until hovered.
+    var restingFill: Double = 0
+    var minimumTarget: CGFloat = 34
+
+    func makeBody(configuration: Configuration) -> some View {
+        Content(configuration: configuration, restingFill: restingFill, minimumTarget: minimumTarget)
+    }
+
+    private struct Content: View {
+        let configuration: Configuration
+        let restingFill: Double
+        let minimumTarget: CGFloat
+
+        @Environment(\.isFocused) private var isFocused
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .frame(minWidth: minimumTarget, minHeight: minimumTarget)
+                .background {
+                    Circle().fill(
+                        Color.white.opacity(
+                            configuration.isPressed ? 0.24 : (hovering ? 0.16 : restingFill)
+                        )
+                    )
+                }
+                .overlay {
+                    if isFocused {
+                        Circle().stroke(Theme.accent, lineWidth: 2)
+                    }
+                }
+                .contentShape(Circle())
+                .onHover { hovering = $0 }
+                .animation(.easeOut(duration: 0.12), value: hovering)
+                .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+        }
+    }
+}
+
 struct PlayerChrome: View {
     @ObservedObject var player: PlayerModel
     @State private var scrubValue: Double?
@@ -494,10 +595,9 @@ struct PlayerChrome: View {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 13, weight: .bold))
                     .frame(width: 28, height: 28)
-                    .background(.white.opacity(0.10), in: Circle())
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerIconButtonStyle(restingFill: 0.10))
             .help("返回来源（保存播放位置）")
             .accessibilityLabel("返回来源")
 
@@ -510,7 +610,7 @@ struct PlayerChrome: View {
                     .shadow(color: .black.opacity(0.65), radius: 2, y: 1)
                 if let detail = player.heading.detail {
                     Text(detail)
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.white.opacity(0.72))
                         .lineLimit(1)
                         .shadow(color: .black.opacity(0.65), radius: 2, y: 1)
@@ -526,19 +626,26 @@ struct PlayerChrome: View {
                 Image(systemName: "info.circle")
                     .font(.system(size: 13, weight: .semibold))
                     .frame(width: 28, height: 28)
-                    .background(.white.opacity(0.10), in: Circle())
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerIconButtonStyle(restingFill: 0.10))
             .help("播放信息")
             .accessibilityLabel("播放信息")
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 7)
         .background {
-            ZStack {
-                Capsule().fill(.ultraThinMaterial)
-                Capsule().fill(.black.opacity(0.52))
+            // The floating panel already swaps to an opaque surface under
+            // Reduce Transparency; the title bar directly above it did not, so
+            // users who disable transparency still got a blurred capsule with
+            // white 10pt secondary text over bright video.
+            if reduceTransparency {
+                Capsule().fill(Color(white: 0.075).opacity(0.985))
+            } else {
+                ZStack {
+                    Capsule().fill(.ultraThinMaterial)
+                    Capsule().fill(.black.opacity(0.52))
+                }
             }
         }
         .overlay(Capsule().stroke(.white.opacity(0.10), lineWidth: 0.8))
@@ -659,7 +766,7 @@ struct PlayerChrome: View {
                                 .frame(width: 24, height: 24)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlayerIconButtonStyle(minimumTarget: 34))
                         .help("同文件夹选集")
                         .accessibilityLabel("同文件夹选集")
                         .disabled(player.folderVideos.isEmpty)
@@ -681,7 +788,7 @@ struct PlayerChrome: View {
                     .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerIconButtonStyle(minimumTarget: 34))
             .help("上一集（⇧←）")
             .accessibilityLabel("上一集")
             .disabled(!player.canPlayPreviousEpisode)
@@ -692,7 +799,7 @@ struct PlayerChrome: View {
                     .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerIconButtonStyle(minimumTarget: 34))
             .help("快退 10 秒")
             .accessibilityLabel("快退 10 秒")
 
@@ -714,7 +821,7 @@ struct PlayerChrome: View {
                     .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerIconButtonStyle(minimumTarget: 34))
             .help("快进 10 秒")
             .accessibilityLabel("快进 10 秒")
 
@@ -724,7 +831,7 @@ struct PlayerChrome: View {
                     .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerIconButtonStyle(minimumTarget: 34))
             .help("下一集（⇧→）")
             .accessibilityLabel("下一集")
             .disabled(!player.canPlayNextEpisode)
@@ -740,7 +847,7 @@ struct PlayerChrome: View {
                 Image(systemName: "captions.bubble")
                     .font(.system(size: 12.5, weight: .semibold))
                 Text(subtitleButtonLabel ?? "字幕")
-                    .font(.system(size: 10.5, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Image(systemName: "chevron.down")
@@ -850,7 +957,7 @@ struct PlayerChrome: View {
                     .font(.system(size: 14, weight: .medium))
                 if !compact {
                     Text("更多")
-                        .font(.system(size: 10.5, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                 }
             }
             .foregroundStyle(.white)
@@ -865,7 +972,7 @@ struct PlayerChrome: View {
     private var subtitleMenuContent: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("字幕")
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Theme.secondary)
                 .padding(.horizontal, 10)
                 .padding(.top, 4)
@@ -1120,7 +1227,7 @@ private struct PlaybackInfoSheet: View {
                 .foregroundStyle(Theme.secondary)
             ScrollView {
                 Text(player.logs.suffix(160).joined(separator: "\n"))
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.system(size: 11, design: .monospaced))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
@@ -1240,7 +1347,7 @@ private struct SubtitleDelaySheet: View {
             if let error {
                 Text(error)
                     .font(.system(size: 11))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Theme.danger)
             }
             HStack {
                 Spacer()
@@ -1294,6 +1401,8 @@ private struct FolderListOverlay: View {
                             .background(.white.opacity(0.12), in: Circle())
                     }
                     .buttonStyle(.plain)
+                    .help("关闭列表")
+                    .accessibilityLabel("关闭同文件夹列表")
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
@@ -1371,7 +1480,7 @@ private struct FolderListOverlay: View {
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     Text(video.subtitle)
-                        .font(.system(size: 10.5))
+                        .font(.system(size: 11))
                         .foregroundStyle(.white.opacity(0.55))
                         .lineLimit(1)
                 }

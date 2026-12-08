@@ -20,7 +20,9 @@ struct LibraryPoster: View {
                     )
                 )
             if let parsed = PosterRef.parse(work.poster), let url = posterURL(parsed) {
-                RemoteImage(url: url, maxPixelSize: 512) { placeholder }
+                // The box is a fixed 280pt tall (560px at 2x) while the column
+                // is only 160–200pt wide, so the height has to drive the bucket.
+                RemoteImage(url: url, maxPixelSize: ImageLoadPolicy.maxPixelSize(pointSize: 280)) { placeholder }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
             } else {
@@ -98,7 +100,7 @@ struct LibraryCard: View {
                     .lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.leading)
                 Text(subtitle)
-                    .font(.system(size: 10.5))
+                    .font(.system(size: 11))
                     .foregroundStyle(Theme.secondary)
                     .lineLimit(1)
             }
@@ -257,6 +259,8 @@ struct LibraryDetailView: View {
                     .background(Theme.elevated, in: Circle())
             }
             .buttonStyle(.plain)
+            .help("返回首页")
+            .accessibilityLabel("返回首页")
             Text("媒体库")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Theme.secondary)
@@ -347,7 +351,7 @@ struct LibraryDetailView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.text)
                 Text("\(mergedEpisodes.count) 集 · \(Set(mergedEpisodes.flatMap { $0.versions.map(\.work.sourceKind) }).count) 个来源")
-                    .font(.system(size: 10.5))
+                    .font(.system(size: 11))
                     .foregroundStyle(Theme.secondary)
                 Spacer()
                 if seasonNumbers.count > 1 {
@@ -376,7 +380,7 @@ struct LibraryDetailView: View {
                                 .foregroundStyle(Theme.text)
                             if episode.versions.count > 1 {
                                 Text("\(episode.versions.count) 个版本")
-                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .font(.system(size: 11, weight: .semibold))
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
                                     .background(Theme.elevated, in: Capsule())
@@ -385,7 +389,7 @@ struct LibraryDetailView: View {
                         }
                         if hideSpoilers {
                             Text("防剧透已开启")
-                                .font(.system(size: 10.5))
+                                .font(.system(size: 11))
                                 .foregroundStyle(Theme.secondary)
                         } else if let overview = episode.overview, !overview.isEmpty {
                             ExpandableOverview(
@@ -407,6 +411,7 @@ struct LibraryDetailView: View {
                         }
                         .buttonStyle(.plain)
                         .help("播放")
+                        .accessibilityLabel("播放这一集")
                     } else {
                         Menu {
                             ForEach(episode.versions) { version in
@@ -421,6 +426,8 @@ struct LibraryDetailView: View {
                         }
                         .menuStyle(.borderlessButton)
                         .fixedSize()
+                        .help("选择版本播放")
+                        .accessibilityLabel("选择版本播放")
                     }
                 }
                 .padding(10)
@@ -568,7 +575,7 @@ struct LibraryMergeView: View {
                                         .font(.system(size: 13, weight: .medium))
                                         .foregroundStyle(Theme.text)
                                     Text("\(candidate.kind == .movie ? "电影" : "剧集") · \(candidate.sourceKind)")
-                                        .font(.system(size: 10.5))
+                                        .font(.system(size: 11))
                                         .foregroundStyle(Theme.secondary)
                                 }
                                 Spacer()
