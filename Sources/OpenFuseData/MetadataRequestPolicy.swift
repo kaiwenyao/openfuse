@@ -43,6 +43,47 @@ public final class MetadataRequestContext: @unchecked Sendable {
     }
 }
 
+/// Admission to the metadata sites for one client, following `MetadataHostGate`
+/// and reporting failures to the current request context.
+actor MetadataGatekeeper {
+    private var gate = MetadataHostGate()
+
+    /// Waits for a slot. False when the host is backing off or the task ended.
+    func admit(_ host: String) async -> Bool {
+        let context = MetadataRequestContext.current
+        await context?.pauseIfNeeded()
+        while !Task.isCancelled {
+            switch gate.admit(host: host, isBackground: context?.isBackground == true, now: Date()) {
+            case .go: return true
+            case .refuse: return false
+            case .wait(let seconds): try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            }
+        }
+        return false
+    }
+
+    /// Notes the answer; true when it is one the caller may use.
+    func accept(_ response: URLResponse, host: String) -> Bool {
+        let http = response as? HTTPURLResponse
+        let status = http?.statusCode ?? 200
+        guard status == 429 || status >= 500 else {
+            gate.succeeded(host: host)
+            return true
+        }
+        let retryAfter = MetadataHostGate.retryAfter(http?.value(forHTTPHeaderField: "Retry-After"))
+        gate.failed(host: host, throttled: status == 429 || retryAfter != nil, retryAfter: retryAfter, now: Date())
+        return false
+    }
+
+    /// The request got no answer. One the app cancelled says nothing about the host.
+    func noAnswer(from host: String) {
+        guard !Task.isCancelled else { return }
+        gate.failed(host: host, throttled: false, retryAfter: nil, now: Date())
+    }
+
+    func forgetOutages() { gate.forgetOutages() }
+}
+
 /// Per-host spacing and backoff for the public metadata sites. Pure state with
 /// the clock passed in, so the rules are unit tested without a network.
 struct MetadataHostGate {
@@ -72,7 +113,9 @@ struct MetadataHostGate {
     mutating func admit(host: String, isBackground: Bool, now: Date) -> Decision {
         var state = hosts[host] ?? Host()
         let blocked = state.blockedUntil.timeIntervalSince(now)
-        if blocked > 0 {
+        // A page the user opens is asked for even during an outage, which may be
+        // over by now; only a pause the server itself requested stops it.
+        if blocked > 0, isBackground || state.serverRequested {
             return isBackground && blocked <= Self.longestWait ? .wait(blocked) : .refuse
         }
         if isBackground {

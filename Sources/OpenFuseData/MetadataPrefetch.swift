@@ -212,12 +212,15 @@ public struct MetadataPrefetchRunner: Sendable {
 /// One pass over a WebDAV or SMB source: resolves each unit through the shared
 /// directory resolver and writes the result to the library.
 public struct MetadataPrefetchPass: Sendable {
-    public struct Match: Sendable {
+    /// What the user decided for a folder; it wins over any lookup.
+    public struct Correction: Equatable, Sendable {
         public var title: String?
         public var year: Int?
-        public init(title: String?, year: Int?) {
+        public var override: LibraryOverride?
+        public init(title: String? = nil, year: Int? = nil, override: LibraryOverride? = nil) {
             self.title = title
             self.year = year
+            self.override = override
         }
     }
 
@@ -225,9 +228,10 @@ public struct MetadataPrefetchPass: Sendable {
     public var library: LibraryStore
     public var sourceKind: String
     public var refresh: MetadataRefresh
-    /// Manual matches and corrections by folder; they win over any lookup.
-    public var matches: [String: Match]
-    public var overrides: [String: LibraryOverride]
+    public var rejectedPaths: Set<String>
+    /// Asked for each folder when its turn comes: a pass runs for a long time
+    /// and the user may correct a folder meanwhile.
+    public var correction: @Sendable (String) async -> Correction
     public var runner = MetadataPrefetchRunner()
 
     public init(
@@ -235,15 +239,15 @@ public struct MetadataPrefetchPass: Sendable {
         library: LibraryStore,
         sourceKind: String,
         refresh: MetadataRefresh = .whenStale,
-        matches: [String: Match] = [:],
-        overrides: [String: LibraryOverride] = [:]
+        rejectedPaths: Set<String> = [],
+        correction: @escaping @Sendable (String) async -> Correction = { _ in Correction() }
     ) {
         self.resolver = resolver
         self.library = library
         self.sourceKind = sourceKind
         self.refresh = refresh
-        self.matches = matches
-        self.overrides = overrides
+        self.rejectedPaths = rejectedPaths
+        self.correction = correction
     }
 
     /// Library rows for a folder the user opened. A folder that mixes shows is
@@ -280,7 +284,7 @@ public struct MetadataPrefetchPass: Sendable {
             }
         }
         let videos = snapshot.directories.mapValues { files in
-            files.filter { $0.isVideo && !snapshot.rejectedPaths.contains($0.path) }.map(\.path)
+            files.filter { $0.isVideo && !rejectedPaths.contains($0.path) }.map(\.path)
         }
         let knownNFO = snapshot.knownNFO
         let plan = MetadataPrefetchPlanner.plan(directories: videos.filter { !$0.value.isEmpty })
@@ -292,18 +296,26 @@ public struct MetadataPrefetchPass: Sendable {
                 let listing = entries[unit.directory] ?? []
                 let wanted = Set(unit.paths)
                 let parent = (unit.directory as NSString).deletingLastPathComponent
-                let match = matches[unit.directory]
-                guard let metadata = await resolver.metadata(
-                    path: unit.directory,
-                    entries: listing,
-                    videos: listing.filter { wanted.contains($0.path) },
-                    parentEntries: parent == unit.directory ? [] : entries[parent] ?? [],
-                    knownNFO: knownNFO,
-                    override: overrides[unit.directory],
-                    matchTitle: match?.title ?? unit.matchTitle,
-                    matchYear: match?.year,
-                    refresh: refresh
-                ), !Task.isCancelled else { return .failed }
+                var known = await correction(unit.directory)
+                var found: DirectoryMetadata?
+                while !Task.isCancelled {
+                    found = await resolver.metadata(
+                        path: unit.directory,
+                        entries: listing,
+                        videos: listing.filter { wanted.contains($0.path) },
+                        parentEntries: parent == unit.directory ? [] : entries[parent] ?? [],
+                        knownNFO: knownNFO,
+                        override: known.override,
+                        matchTitle: known.title ?? unit.matchTitle,
+                        matchYear: known.year,
+                        refresh: refresh
+                    )
+                    // Corrected during the lookup: this answer is not wanted.
+                    let latest = await correction(unit.directory)
+                    if latest == known { break }
+                    known = latest
+                }
+                guard let metadata = found, !Task.isCancelled else { return .failed }
                 if metadata.matchState == "networkFailure" { return .failed }
                 try? library.saveMetadata(
                     metadata, sourceKind: sourceKind, sourceID: resolver.sourceID,

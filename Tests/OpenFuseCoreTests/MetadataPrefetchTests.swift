@@ -103,10 +103,10 @@ final class MetadataPrefetchTests: XCTestCase {
     }
 
     private func pass(_ server: FakeServer, _ service: RemoteMetadataService, _ library: LibraryStore,
-                      refresh: MetadataRefresh = .whenStale, matches: [String: MetadataPrefetchPass.Match] = [:]) -> MetadataPrefetchPass {
+                      correction: @escaping @Sendable (String) async -> MetadataPrefetchPass.Correction = { _ in .init() }) -> MetadataPrefetchPass {
         var pass = MetadataPrefetchPass(
             resolver: DirectoryMetadataResolver(service: service, reader: server, sourceID: source.id),
-            library: library, sourceKind: "webdav", refresh: refresh, matches: matches
+            library: library, sourceKind: "webdav", correction: correction
         )
         pass.runner.roundDelays = []
         return pass
@@ -208,8 +208,13 @@ final class MetadataPrefetchTests: XCTestCase {
         let snapshot = try await list(server)
         try store.replace(source: SourceIndexer.library(from: snapshot, source: source, reader: server))
         let folder = "Shows/Alpha/Season 01"
-        let matches = [folder: MetadataPrefetchPass.Match(title: "Chosen", year: nil)]
-        _ = try await pass(server, service(resolver), store, matches: matches).run(snapshot: snapshot) { _ in }
+        // Chosen while the pass was already looking the folder up.
+        let asked = Recorder<String>()
+        _ = try await pass(server, service(resolver), store, correction: { path in
+            guard path == folder else { return .init() }
+            await asked.add(path)
+            return await asked.values.count == 1 ? .init() : .init(title: "Chosen")
+        }).run(snapshot: snapshot) { _ in }
         let titles = try store.workMetadata(language: language).values.map(\.title)
         XCTAssertTrue(titles.contains("Chosen"))
         XCTAssertFalse(titles.contains("Alpha 中文"))
@@ -271,10 +276,10 @@ final class MetadataPrefetchTests: XCTestCase {
 
     func testLightIndexKeepsWhatTheFullScanFound() async throws {
         let server = FakeServer(library)
-        var snapshot = try await list(server)
-        snapshot.rejectedPaths = ["Movies/Second (2020).mkv"]
+        let snapshot = try await list(server)
         let known = ["Movies/First (2019).mkv": KnownRemoteFile(resolution: "1080p", dynamicRange: "HDR10", contentKey: "k")]
-        let index = SourceIndexer.library(from: snapshot, source: source, reader: server, known: known)
+        let index = SourceIndexer.library(from: snapshot, source: source, reader: server, known: known,
+                                           rejectedPaths: ["Movies/Second (2020).mkv"])
         let store = try LibraryStore(directory: directory)
         try store.replace(source: index)
         XCTAssertFalse(index.works.contains { $0.title.contains("Second") })
@@ -284,16 +289,46 @@ final class MetadataPrefetchTests: XCTestCase {
     func testSnapshotStoreRoundTripAndSchedule() {
         let store = SourceIndexStore(directory: directory.appendingPathComponent("index"))
         XCTAssertNil(store.load(sourceID: "a"))
-        var snapshot = SourceIndexSnapshot()
-        XCTAssertTrue(snapshot.needsPass(language: "zh-Hans"))
-        snapshot.completedAt["zh-Hans"] = Date()
-        XCTAssertFalse(snapshot.needsPass(language: "zh-Hans"))
-        XCTAssertTrue(snapshot.needsPass(language: "en"))
-        XCTAssertTrue(snapshot.needsPass(language: "zh-Hans", now: Date().addingTimeInterval(25 * 3600)))
+        let snapshot = SourceIndexSnapshot()
+        XCTAssertTrue(store.state(sourceID: "a").needsPass(language: "zh-Hans"))
+        store.update(sourceID: "a") { $0.completedAt["zh-Hans"] = Date() }
+        let state = store.state(sourceID: "a")
+        XCTAssertFalse(state.needsPass(language: "zh-Hans"))
+        XCTAssertTrue(state.needsPass(language: "en"))
+        XCTAssertTrue(state.needsPass(language: "zh-Hans", now: Date().addingTimeInterval(25 * 3600)))
         store.save(snapshot, sourceID: "a")
         XCTAssertEqual(store.load(sourceID: "a")?.pending, snapshot.pending)
         store.remove(sourceID: "a")
         XCTAssertNil(store.load(sourceID: "a"))
+        XCTAssertEqual(store.state(sourceID: "a"), SourceIndexState())
+    }
+
+    func testFilmBesideEpisodesKeepsItsOwnDetails() async throws {
+        let server = FakeServer(["Show/Show S01E01.mkv": "", "Show/The Film.mkv": ""])
+        let store = try LibraryStore(directory: directory)
+        let snapshot = try await list(server)
+        try store.replace(source: SourceIndexer.library(from: snapshot, source: source, reader: server))
+        let metadata = service(CountingResolver())
+        _ = try await pass(server, metadata, store).run(snapshot: snapshot) { _ in }
+        let entries = try await server.listDirectory("Show")
+        let resolver = DirectoryMetadataResolver(service: metadata, reader: server, sourceID: "src")
+        let resolved = await resolver.metadata(path: "Show", entries: entries)
+        let opened = try XCTUnwrap(resolved)
+        MetadataPrefetchPass.save(opened, directory: "Show", entries: entries, library: store, sourceID: "src", language: language)
+        XCTAssertEqual(try Set(store.workMetadata(language: language).values.map(\.title)), ["Show 中文", "The Film 中文"])
+    }
+
+    func testChineseEpisodeNamesAreOneShow() async throws {
+        let server = FakeServer(["庆余年/庆余年 第1季 第1集.mkv": "", "庆余年/庆余年 第1季 第2集.mkv": "",
+                                 "甲/第二季/甲 第2季 第1集.mkv": ""])
+        let store = try LibraryStore(directory: directory)
+        let snapshot = try await list(server)
+        try store.replace(source: SourceIndexer.library(from: snapshot, source: source, reader: server))
+        let result = try await pass(server, service(CountingResolver()), store).run(snapshot: snapshot) { _ in }
+        XCTAssertEqual(result, MetadataPrefetchProgress(total: 2, matched: 2))
+        XCTAssertEqual(try Set(store.workMetadata(language: language).values.map(\.title)), ["庆余年 中文", "甲 中文"])
+        XCTAssertEqual(VideoNaming.seasonNumber(fromFolder: "第十季"), 10)
+        XCTAssertEqual(VideoNaming.showName(parentFolder: "甲/第二季"), "甲")
     }
 
     // MARK: - Library rows
@@ -410,15 +445,17 @@ final class MetadataPrefetchTests: XCTestCase {
         gate.failed(host: "a", throttled: false, retryAfter: nil, now: now)
         XCTAssertEqual(gate.admit(host: "a", isBackground: false, now: now), .go, "one failure is not an outage")
         gate.failed(host: "a", throttled: false, retryAfter: nil, now: now)
-        XCTAssertEqual(gate.admit(host: "a", isBackground: false, now: now), .refuse)
+        XCTAssertEqual(gate.admit(host: "a", isBackground: true, now: now), .refuse)
+        XCTAssertEqual(gate.admit(host: "a", isBackground: false, now: now), .go, "an opened page still tries")
         gate.failed(host: "a", throttled: false, retryAfter: nil, now: now)
-        XCTAssertEqual(gate.admit(host: "a", isBackground: false, now: now.addingTimeInterval(59)), .refuse)
-        XCTAssertEqual(gate.admit(host: "a", isBackground: false, now: now.addingTimeInterval(61)), .go)
+        XCTAssertEqual(gate.admit(host: "a", isBackground: true, now: now.addingTimeInterval(40)), .refuse)
+        XCTAssertEqual(gate.admit(host: "a", isBackground: true, now: now.addingTimeInterval(50)), .wait(10))
+        XCTAssertEqual(gate.admit(host: "a", isBackground: true, now: now.addingTimeInterval(61)), .go)
 
         gate.failed(host: "a", throttled: false, retryAfter: nil, now: now)
         gate.failed(host: "b", throttled: true, retryAfter: 120, now: now)
         gate.forgetOutages()
-        XCTAssertEqual(gate.admit(host: "a", isBackground: false, now: now), .go)
+        XCTAssertEqual(gate.admit(host: "a", isBackground: true, now: now.addingTimeInterval(70)), .go)
         XCTAssertEqual(gate.admit(host: "b", isBackground: false, now: now.addingTimeInterval(100)), .refuse, "Retry-After is obeyed")
         XCTAssertEqual(MetadataHostGate.retryAfter(" 30 "), 30)
         XCTAssertNil(MetadataHostGate.retryAfter("Wed, 21 Oct 2026 07:28:00 GMT"))

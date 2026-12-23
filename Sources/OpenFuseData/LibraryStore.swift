@@ -345,7 +345,9 @@ public final class LibraryStore: @unchecked Sendable {
                     "SELECT id, work_id, season_number, episode_number FROM episodes WHERE source_kind=? AND source_id=? AND remote_path=?",
                     [.text(sourceKind), .text(sourceID), .text(path)]
                 ) { (id: $0.text(0) ?? "", workID: $0.text(1) ?? "", season: $0.int(2) ?? 0, episode: $0.int(3) ?? 0) }
-                for row in rows {
+                // Films have season 0. A folder resolved as a show says nothing
+                // about a film lying in it, and the other way round.
+                for row in rows where (metadata.work.kind == .movie) == (row.season == 0) {
                     let common: [SQLValue] = [.text(sourceKind), .text(sourceID)]
                     guard metadata.isResolved else {
                         // The answer changed to "nothing", e.g. after a new

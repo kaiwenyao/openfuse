@@ -97,15 +97,19 @@ public enum VideoNaming {
         parsed.resolution = resolution(in: base)
         parsed.versionLabel = versionLabel(in: base)
 
-        let episodePattern = #"(?i)(?:^|[^A-Za-z0-9])S(\d{1,2})[ ._-]?E(\d{1,3})(?:[^0-9]|$)"#
+        let episodePattern = #"(?i)(?:^|[^A-Za-z0-9])S(\d{1,2})[ ._-]?E(\d{1,4})(?:[^0-9]|$)"#
         let altPattern = #"(?i)(?:^|[^0-9])(\d{1,2})x(\d{2,3})(?:[^0-9]|$)"#
+        // The library recognises these too; both have to agree on what a file is.
+        let chinesePattern = #"第\s*(\d{1,3})\s*季.*?第\s*(\d{1,4})\s*[集话話]"#
+        let spelledPattern = #"(?i)season[\s._-]*(\d{1,3})[\s._-]*episode[\s._-]*(\d{1,4})"#
         if let match = firstMatch(episodePattern, in: base),
            let season = Int(match[1]), let episode = Int(match[2]) {
             parsed.season = season
             parsed.episode = episode
             parsed.episodeTitle = episodeTitle(in: base, after: match[0])
             parsed.showTitle = showName(parentFolder: parentFolder)
-        } else if let match = firstMatch(altPattern, in: base),
+        } else if let match = firstMatch(altPattern, in: base) ?? firstMatch(chinesePattern, in: base)
+                    ?? firstMatch(spelledPattern, in: base),
                   let season = Int(match[1]), let episode = Int(match[2]) {
             parsed.season = season
             parsed.episode = episode
@@ -123,7 +127,7 @@ public enum VideoNaming {
     public static func showName(parentFolder: String) -> String {
         let path = parentFolder as NSString
         var name = path.lastPathComponent
-        if name.range(of: #"(?i)^(?:season|s)[ ._-]?\d{1,2}$"#, options: .regularExpression) != nil {
+        if seasonNumber(fromFolder: name) != nil {
             name = (parentFolder as NSString).deletingLastPathComponent
             name = (name as NSString).lastPathComponent
         }
@@ -132,8 +136,11 @@ public enum VideoNaming {
     }
 
     public static func seasonNumber(fromFolder name: String) -> Int? {
-        guard let match = firstMatch(#"(?i)^(?:season|s)[ ._-]?(\d{1,2})$"#, in: name) else { return nil }
-        return Int(match[1])
+        if let match = firstMatch(#"(?i)^(?:season|s)[ ._-]?(\d{1,2})$"#, in: name) { return Int(match[1]) }
+        guard let match = firstMatch(#"^第\s*(\d{1,2}|[一二三四五六七八九十])\s*季$"#, in: name) else { return nil }
+        return Int(match[1]) ?? "一二三四五六七八九十".firstIndex(of: Character(match[1])).map {
+            "一二三四五六七八九十".distance(from: "一二三四五六七八九十".startIndex, to: $0) + 1
+        }
     }
 
     static func resolution(in text: String) -> String? {

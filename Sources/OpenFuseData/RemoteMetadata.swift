@@ -656,11 +656,13 @@ public actor RemoteMetadataService {
     /// The user pressed 重试: ask even a site that failed a moment ago.
     public func retryNow() async {
         await publicResolver.retryNow()
+        await tmdb?.retryNow()
     }
 
     /// Start of a refresh: do not answer from what this session already knows.
     public func forgetSessionResults() async {
         await publicResolver.forgetResults()
+        await tmdb?.forgetResults()
     }
 
     private static func movieTitle(_ parsed: VideoNaming.Parsed?, folder: String) -> String {

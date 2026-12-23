@@ -117,7 +117,8 @@ final class MetadataPrefetchController: ObservableObject {
 
     func enqueue(_ target: Target, reason: Reason = .automatic) {
         if reason != .manual {
-            guard Self.isAutomatic, running?.id != target.id || reason == .scanned else { return }
+            let isRunning = running?.id == target.id && running?.task.isCancelled == false
+            guard Self.isAutomatic, !isRunning || reason == .scanned else { return }
         }
         if let index = queue.firstIndex(where: { $0.target.id == target.id }) {
             if reason != .automatic { queue[index] = Request(target: target, reason: reason) }
@@ -149,13 +150,21 @@ final class MetadataPrefetchController: ObservableObject {
         if status?.isRunning == false { status = nil }
     }
 
-    /// Stops work for a source and deletes everything kept for it. Runs inside
-    /// the worker, after the job has ended, so nothing is written afterwards.
+    /// Stops work for a source and deletes everything kept for it.
     func remove(_ target: Target) {
         queue.removeAll { $0.target.id == target.id }
-        if running?.id == target.id { running?.task.cancel() }
-        removals.append(target)
-        startWorker()
+        for kind in target.kinds { try? model.libraryStore.removeSource(kind: kind, sourceID: target.id) }
+        store.remove(sourceID: target.id)
+        reload()
+        if running?.id == target.id {
+            // Once more when the job has ended, for what it wrote until then.
+            running?.task.cancel()
+            removals.append(target)
+            startWorker()
+        } else {
+            let service = model.metadataService()
+            Task { await service.removeSource(sourceID: target.id) }
+        }
     }
 
     private var allTargets: [Target] {
@@ -170,7 +179,8 @@ final class MetadataPrefetchController: ObservableObject {
             while let self {
                 if let target = self.removals.first {
                     self.removals.removeFirst()
-                    await self.purge(target)
+                    // Added again meanwhile: the data is for the same source.
+                    if !self.allTargets.contains(where: { $0.id == target.id }) { await self.purge(target) }
                 } else if let request = self.queue.first {
                     self.queue.removeFirst()
                     let task = Task { await self.run(request) }
@@ -202,9 +212,10 @@ final class MetadataPrefetchController: ObservableObject {
             }
         } catch is CancellationError {
             // `cancel()` or `remove(_:)` already updated the status.
-        } catch LibraryScanError.cancelled {
         } catch {
-            let isNew = store.load(sourceID: request.target.id)?.completedAt.isEmpty ?? true
+            // Some clients report a cancelled request as an error of their own.
+            guard running?.task.isCancelled != true else { return }
+            let isNew = store.state(sourceID: request.target.id).completedAt.isEmpty
             if request.reason == .manual || isNew {
                 finish("「\(request.target.name)」的影视资料未能更新：\(Self.describe(error))")
             } else {
@@ -226,16 +237,18 @@ final class MetadataPrefetchController: ObservableObject {
     private func runWebDAV(_ source: WebDAVSource, reason: Reason) async throws {
         let service = model.metadataService()
         let language = service.language.identifier
-        var snapshot = store.load(sourceID: source.id) ?? SourceIndexSnapshot()
-        guard reason != .automatic || snapshot.needsPass(language: language) else { return }
+        guard reason != .automatic || store.state(sourceID: source.id).needsPass(language: language) else { return }
         guard let client = model.webdavClient(for: source, prompting: reason == .manual) else {
             if reason == .manual { throw WebDAVError.missingCredential(sourceName: source.name) }
             return
         }
+        let store = store
+        var snapshot = await Task.detached(priority: .utility) {
+            store.load(sourceID: source.id) ?? SourceIndexSnapshot()
+        }.value
         let isOld = snapshot.listedAt.map { Date().timeIntervalSince($0) >= 24 * 60 * 60 } ?? false
         if reason != .automatic || (snapshot.isListed && isOld) { snapshot.restartListing() }
 
-        let store = store
         let pause = pauseWhilePlaying()
         if !snapshot.isListed {
             status = Status(text: "正在读取「\(source.name)」的目录…", isRunning: true)
@@ -245,16 +258,15 @@ final class MetadataPrefetchController: ObservableObject {
         }
         // A scan the user started writes the same rows; let it finish first.
         while model.isScanningLibrary { try await Task.sleep(nanoseconds: 1_000_000_000) }
-        // It may have reported files that are not video.
-        if let rejected = store.load(sourceID: source.id)?.rejectedPaths { snapshot.rejectedPaths = rejected }
-
         let library = model.libraryStore
         let posters = model.supportDirectory.appendingPathComponent("PosterCache", isDirectory: true)
         let listed = snapshot
+        let rejected = store.state(sourceID: source.id).rejectedPaths
         try await Task.detached(priority: .utility) {
             let known = try library.knownRemoteFiles(kind: "webdav", sourceID: source.id)
             let index = SourceIndexer.library(
-                from: listed, source: source, reader: client, known: known, posterCacheDirectory: posters
+                from: listed, source: source, reader: client, known: known,
+                rejectedPaths: rejected, posterCacheDirectory: posters
             )
             // An empty listing is more likely a disk that is not mounted than a
             // library the user emptied.
@@ -273,8 +285,8 @@ final class MetadataPrefetchController: ObservableObject {
     /// only the public details are missing.
     private func runSMB(_ source: SMBSource, reason: Reason) async throws {
         let service = model.metadataService()
-        var snapshot = store.load(sourceID: source.id) ?? SourceIndexSnapshot()
-        guard reason != .automatic || snapshot.needsPass(language: service.language.identifier) else { return }
+        var snapshot = SourceIndexSnapshot()
+        guard reason != .automatic || store.state(sourceID: source.id).needsPass(language: service.language.identifier) else { return }
         while model.isScanningLibrary { try await Task.sleep(nanoseconds: 1_000_000_000) }
         let paths = try model.libraryStore.knownRemoteFiles(kind: "smb", sourceID: source.id).keys
         guard !paths.isEmpty else { return }
@@ -296,41 +308,32 @@ final class MetadataPrefetchController: ObservableObject {
         pause: @escaping @Sendable () async -> Void
     ) async throws {
         let language = service.language.identifier
-        let isFirst = snapshot.completedAt[language] == nil
-        if reason == .manual {
-            await service.forgetSessionResults()
-            await service.retryNow()
-        }
-        let prefix = target.id + "|"
-        let matches = model.directoryMatchOverrides.reduce(into: [String: MetadataPrefetchPass.Match]()) { result, item in
-            guard item.key.hasPrefix(prefix) else { return }
-            result[String(item.key.dropFirst(prefix.count))] = .init(title: item.value.title, year: item.value.year)
-        }
-        let overridePrefix = "webdav:\(target.id):"
-        let overrides = model.libraryOverrides.reduce(into: [String: LibraryOverride]()) { result, item in
-            guard item.key.hasPrefix(overridePrefix) else { return }
-            result[String(item.key.dropFirst(overridePrefix.count))] = item.value
-        }
+        let state = store.state(sourceID: target.id)
+        let isFirst = state.completedAt[language] == nil
+        // An app that stays open for days would answer from memory forever.
+        await service.forgetSessionResults()
+        if reason == .manual { await service.retryNow() }
         let pass = MetadataPrefetchPass(
             resolver: DirectoryMetadataResolver(service: service, reader: reader, sourceID: target.id),
             library: model.libraryStore,
             sourceKind: target.kinds[0],
             refresh: reason == .manual ? .update : .whenStale,
-            matches: matches,
-            overrides: overrides
+            rejectedPaths: state.rejectedPaths,
+            correction: { [weak self] folder in await self?.correction(for: folder, sourceID: target.id) ?? .init() }
         )
         let result = try await pass.run(snapshot: snapshot, pause: pause) { [weak self] progress in
             await self?.show(progress)
         }
+        // Folders opened earlier in this session show the new result as well.
+        model.forgetDirectoryMetadata(sourceID: target.id)
         reload()
         try await downloadPosters(sourceID: target.id, pause: pause)
         try Task.checkCancellation()
 
-        var finished = store.load(sourceID: target.id) ?? snapshot
         // Works that could not be asked are due again in six hours, not at the
         // next hourly look: a site that is blocked stays blocked.
-        finished.completedAt[language] = result.failed == 0 ? Date() : Date().addingTimeInterval(-18 * 60 * 60)
-        store.save(finished, sourceID: target.id)
+        let completed = result.failed == 0 ? Date() : Date().addingTimeInterval(-18 * 60 * 60)
+        store.update(sourceID: target.id) { $0.completedAt[language] = completed }
 
         guard reason == .manual || isFirst, result.total > 0 else {
             status = nil
@@ -340,6 +343,13 @@ final class MetadataPrefetchController: ObservableObject {
         if result.unmatched > 0 { text += "，\(result.unmatched) 部未匹配" }
         if result.failed > 0 { text += "，\(result.failed) 部暂时无法获取，稍后会自动重试" }
         finish(text)
+    }
+
+    private func correction(for folder: String, sourceID: String) -> MetadataPrefetchPass.Correction {
+        let match = model.directoryMatchOverrides["\(sourceID)|\(folder)"]
+        return .init(
+            title: match?.title, year: match?.year, override: model.libraryOverrides["webdav:\(sourceID):\(folder)"]
+        )
     }
 
     /// Pictures of the works themselves, so the library is complete offline.
@@ -357,10 +367,9 @@ final class MetadataPrefetchController: ObservableObject {
     /// These servers have their own metadata; nothing is asked elsewhere. A
     /// failure keeps the library as it was, whatever the reason.
     private func runServer(_ source: JellyfinSource, reason: Reason) async throws {
-        let language = MetadataLanguage.current().identifier
-        var snapshot = store.load(sourceID: source.id) ?? SourceIndexSnapshot()
+        let state = store.state(sourceID: source.id)
         // Only a manual scan reaches here as `.scanned`, and it did all this.
-        guard reason == .manual || (reason == .automatic && snapshot.needsPass(language: "server")) else { return }
+        guard reason == .manual || (reason == .automatic && state.needsPass(language: "server")) else { return }
         guard let client = model.jellyfinClient(for: source, prompting: reason == .manual) else {
             if reason == .manual { throw JellyfinError.unauthorized }
             return
@@ -377,14 +386,14 @@ final class MetadataPrefetchController: ObservableObject {
         }
         try Task.checkCancellation()
         guard !result.hasTransientFailure else { throw SourceIndexError.unavailable }
-        let isFirst = snapshot.completedAt.isEmpty
-        try model.libraryStore.replace(source: result.library)
+        let library = model.libraryStore
+        try await Task.detached(priority: .utility) { try library.replace(source: result.library) }.value
+        try Task.checkCancellation()
         reload()
         try await downloadPosters(sourceID: source.id, pause: pause)
-        snapshot.completedAt["server"] = Date()
-        snapshot.completedAt[language] = Date()
-        store.save(snapshot, sourceID: source.id)
-        if reason == .manual || isFirst {
+        try Task.checkCancellation()
+        store.update(sourceID: source.id) { $0.completedAt["server"] = Date() }
+        if reason == .manual || state.completedAt.isEmpty {
             finish("「\(source.name)」影视资料已更新：\(result.library.works.count) 部作品")
         } else {
             status = nil
@@ -394,9 +403,7 @@ final class MetadataPrefetchController: ObservableObject {
     // MARK: - AppModel events
 
     func didScan(_ source: WebDAVSource, rejectedPaths: [String]) {
-        var snapshot = store.load(sourceID: source.id) ?? SourceIndexSnapshot()
-        snapshot.rejectedPaths = Set(rejectedPaths)
-        store.save(snapshot, sourceID: source.id)
+        store.update(sourceID: source.id) { $0.rejectedPaths = Set(rejectedPaths) }
         enqueue(.webdav(source), reason: .scanned)
     }
 

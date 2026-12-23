@@ -29,7 +29,7 @@ public actor PublicMetadataService: PublicMetadataProviding {
     private var wikiCache: [String: WikipediaSummary?] = [:]
     private var requestFailed = false
     private var failureTotal = 0
-    private var gate = MetadataHostGate()
+    private let gate = MetadataGatekeeper()
     /// Successful answers of this session. Seasons of one show ask for the same
     /// search, listing and article, which is one request instead of one each.
     private var responses: [URL: Data] = [:]
@@ -45,7 +45,7 @@ public actor PublicMetadataService: PublicMetadataProviding {
         MetadataRequestContext.current.map { $0.failures > 0 } ?? requestFailed
     }
 
-    public func retryNow() async { gate.forgetOutages() }
+    public func retryNow() async { await gate.forgetOutages() }
 
     public func forgetResults() async {
         seriesCache.removeAll()
@@ -85,23 +85,12 @@ public actor PublicMetadataService: PublicMetadataProviding {
         }
         if let known = responses[url] { return known }
         let host = url.host ?? ""
-        let context = MetadataRequestContext.current
-        await context?.pauseIfNeeded()
-        admission: while true {
-            if Task.isCancelled {
-                noteFailure()
-                return nil
-            }
-            switch gate.admit(host: host, isBackground: context?.isBackground == true, now: Date()) {
-            case .go:
-                break admission
-            case .wait(let seconds):
-                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-            case .refuse:
-                noteFailure()
-                return nil
-            }
+        guard await gate.admit(host) else {
+            noteFailure()
+            return nil
         }
+        // The same request may have been answered while this one waited.
+        if let known = responses[url] { return known }
         let target = rerouted(url)
         if ProcessInfo.processInfo.environment["OPENFUSE_DEBUG_METADATA"] == "1" {
             FileHandle.standardError.write("[metadata] GET \(target.absoluteString)\n".data(using: .utf8)!)
@@ -110,24 +99,18 @@ public actor PublicMetadataService: PublicMetadataProviding {
             var request = URLRequest(url: target)
             request.setValue("OpenFuse/1.0 (https://github.com/kaiwenyao/openfuse)", forHTTPHeaderField: "User-Agent")
             let (data, response) = try await session.data(for: request)
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 200
-            if status == 429 || status >= 500 {
-                let retryAfter = MetadataHostGate.retryAfter((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After"))
-                gate.failed(host: host, throttled: status == 429 || retryAfter != nil, retryAfter: retryAfter, now: Date())
+            guard await gate.accept(response, host: host) else {
                 noteFailure()
                 return nil
             }
-            gate.succeeded(host: host)
-            if status == 200, data.count <= Self.maxResponseBytes {
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+            if status == 200 || status == 404, data.count <= Self.maxResponseBytes {
                 if responses.count >= Self.maxResponses { responses.removeAll() }
                 responses[url] = data
             }
             return data
         } catch {
-            // A request the app cancelled says nothing about the host.
-            if !Task.isCancelled {
-                gate.failed(host: host, throttled: false, retryAfter: nil, now: Date())
-            }
+            await gate.noAnswer(from: host)
             noteFailure()
             return nil
         }

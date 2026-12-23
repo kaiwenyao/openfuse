@@ -37,11 +37,7 @@ public struct SourceIndexSnapshot: Codable, Equatable, Sendable {
     public var pending = [PendingDirectory(path: "", depth: 0)]
     public var failedPaths: [String] = []
     public var nfo: [String: StoredNFO] = [:]
-    /// Files a full scan found not to be video; see `ScannedLibrary`.
-    public var rejectedPaths: Set<String> = []
     public var listedAt: Date?
-    /// When the last pass got through every work, per metadata language.
-    public var completedAt: [String: Date] = [:]
 
     public init() {}
 
@@ -56,6 +52,17 @@ public struct SourceIndexSnapshot: Codable, Equatable, Sendable {
         failedPaths = []
         listedAt = nil
     }
+}
+
+/// The few facts that decide whether a source is due. Apart from the listing,
+/// which is megabytes for a large source and only read when there is work.
+public struct SourceIndexState: Codable, Equatable, Sendable {
+    /// When the last pass got through every work, per metadata language.
+    public var completedAt: [String: Date] = [:]
+    /// Files a full scan found not to be video; see `ScannedLibrary`.
+    public var rejectedPaths: Set<String> = []
+
+    public init() {}
 
     /// Automatic passes run once a day per language, or when one is unfinished.
     public func needsPass(language: String, now: Date = Date(), interval: TimeInterval = 24 * 60 * 60) -> Bool {
@@ -75,6 +82,23 @@ public final class SourceIndexStore: Sendable {
         directory.appendingPathComponent(LibraryID.hash(sourceID) + ".json")
     }
 
+    private func stateFile(_ sourceID: String) -> URL {
+        directory.appendingPathComponent(LibraryID.hash(sourceID) + ".state.json")
+    }
+
+    public func state(sourceID: String) -> SourceIndexState {
+        (try? Data(contentsOf: stateFile(sourceID)))
+            .flatMap { try? JSONDecoder.openFuse.decode(SourceIndexState.self, from: $0) } ?? SourceIndexState()
+    }
+
+    public func update(sourceID: String, _ change: (inout SourceIndexState) -> Void) {
+        var state = state(sourceID: sourceID)
+        change(&state)
+        guard let data = try? JSONEncoder.openFuse.encode(state) else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? data.write(to: stateFile(sourceID), options: .atomic)
+    }
+
     public func load(sourceID: String) -> SourceIndexSnapshot? {
         guard let data = try? Data(contentsOf: file(sourceID)),
               let snapshot = try? JSONDecoder.openFuse.decode(SourceIndexSnapshot.self, from: data),
@@ -90,6 +114,7 @@ public final class SourceIndexStore: Sendable {
 
     public func remove(sourceID: String) {
         try? FileManager.default.removeItem(at: file(sourceID))
+        try? FileManager.default.removeItem(at: stateFile(sourceID))
     }
 }
 
@@ -233,6 +258,7 @@ public enum SourceIndexer {
         source: WebDAVSource,
         reader: any RemoteDirectoryReading,
         known: [String: KnownRemoteFile] = [:],
+        rejectedPaths: Set<String> = [],
         posterCacheDirectory: URL? = nil
     ) -> ScannedLibrary {
         var candidates: [LibraryScanner.FileCandidate] = []
@@ -245,7 +271,7 @@ public enum SourceIndexer {
             let showNFO = nfo("tvshow.nfo", in: files) ?? nfo("tvshow.nfo", in: above)
             let movieNFO = nfo("movie.nfo", in: files)
             let folderPoster = files.last(where: \.isFolderPoster) ?? above.last(where: \.isFolderPoster)
-            for file in files where file.isVideo && !snapshot.rejectedPaths.contains(file.path) {
+            for file in files where file.isVideo && !rejectedPaths.contains(file.path) {
                 let base = file.baseName
                 let picture = files.last { $0.isImage && $0.baseName == base } ?? folderPoster
                 let cached = picture.flatMap { cachedPoster($0.path, in: posterCacheDirectory) }

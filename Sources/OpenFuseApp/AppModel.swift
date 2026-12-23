@@ -205,6 +205,8 @@ final class AppModel: ObservableObject {
     /// momentary offline result is retried instead of shown for the whole session.
     private var directoryMetadataFailureDates: [String: Date] = [:]
     private var imageWebDAVClients: [String: WebDAVClient] = [:]
+    /// Works whose details were downloaded; see `setOverride`.
+    private var worksWithDownloads: Set<String> = []
     private var activeScanToken: ScanCancellationToken?
     private var activeScanTask: Task<Void, Never>?
 
@@ -1924,6 +1926,7 @@ final class AppModel: ObservableObject {
         do {
             let stored = try libraryStore.works()
             let downloaded = try libraryStore.workMetadata(language: MetadataLanguage.current().identifier)
+            worksWithDownloads = Set(downloaded.keys)
             libraryWorks = stored.map { indexed in
                 let work = downloaded[indexed.id].map(indexed.applying) ?? indexed
                 if let override = libraryOverrides[work.id] {
@@ -2144,6 +2147,10 @@ final class AppModel: ObservableObject {
             )
         }
         return metadata
+    }
+
+    func forgetDirectoryMetadata(sourceID: String) {
+        directoryMetadataCache = directoryMetadataCache.filter { !$0.key.hasPrefix(sourceID + "|") }
     }
 
     /// How long a `networkFailure` result stays in memory before the next visit
@@ -2536,16 +2543,22 @@ final class AppModel: ObservableObject {
         poster: String?
     ) {
         let existing = libraryOverrides[workID]
-        // A downloaded title the user left alone is not a correction; saving it
-        // as one would also change which works are grouped together.
-        let current = currentWork(id: workID)
-        let isDownloaded = current?.groupingTitle != nil && title == current?.title
+        // A downloaded field the user left alone is not a correction: saved as
+        // one it would no longer update or follow the language, and a title
+        // would change which works are grouped together.
+        let shown = worksWithDownloads.contains(workID) ? currentWork(id: workID) : nil
+        func edited<Value: Equatable>(_ value: Value?, _ earlier: Value?, _ current: Value?) -> Value? {
+            shown != nil && earlier == nil && value == current ? nil : value
+        }
         let override = LibraryOverride(
             workID: workID,
-            title: isDownloaded ? nil : title?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
-            year: year,
-            overview: overview?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
-            poster: normalizePoster(poster),
+            title: edited(title?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty, existing?.title, shown?.title),
+            year: edited(year, existing?.year, shown?.year),
+            overview: edited(
+                overview?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty, existing?.overview,
+                shown?.overview?.trimmingCharacters(in: .whitespacesAndNewlines)
+            ),
+            poster: edited(normalizePoster(poster), existing?.poster, shown?.poster),
             mergeGroupID: existing?.mergeGroupID
         )
         if override.title == nil, override.year == nil, override.overview == nil,
