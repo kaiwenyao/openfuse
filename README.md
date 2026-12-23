@@ -71,13 +71,10 @@ Plex 与 SMB 的支持仍在开发中，暂未在界面中提供添加入口。
 
 ## 安装
 
-在「终端」中运行以下命令即可安装最新版本。重复运行同一条命令就是升级：
+复制这一行到「终端」并回车，即可下载并安装最新版本。重复运行同一条命令就是升级：
 
 ```bash
-curl -fL --proto '=https' --proto-redir '=https' \
-  -o install-openfuse-macos.sh \
-  https://github.com/kaiwenyao/openfuse/releases/latest/download/install-openfuse-macos.sh \
-  && bash install-openfuse-macos.sh
+curl -fsSL https://github.com/kaiwenyao/openfuse/releases/latest/download/install-openfuse-macos.sh | bash
 ```
 
 安装脚本会：
@@ -87,7 +84,7 @@ curl -fL --proto '=https' --proto-redir '=https' \
 - 先备份旧版本，替换失败时自动回滚；
 - 默认使用持久的本地签名身份（不需要 Apple Developer 账号），升级后不会反复弹出钥匙串授权。
 
-常用参数：
+需要参数时，接在 `bash -s --` 后面，例如 `… | bash -s -- --prefix ~/Applications`；也可以先下载脚本再运行。常用参数：
 
 | 用途 | 命令 |
 | --- | --- |
