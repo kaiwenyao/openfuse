@@ -56,6 +56,12 @@ public final class LibraryStore: @unchecked Sendable {
         CREATE INDEX IF NOT EXISTS idx_episodes_work ON episodes(work_id);
         CREATE INDEX IF NOT EXISTS idx_seasons_work ON seasons(work_id);
         CREATE INDEX IF NOT EXISTS idx_versions_item ON versions(item_id);
+        CREATE TABLE IF NOT EXISTS item_metadata (
+          item_id TEXT NOT NULL, language TEXT NOT NULL, work_id TEXT NOT NULL, season INTEGER NOT NULL,
+          title TEXT NOT NULL, year INTEGER, overview TEXT, poster TEXT,
+          source_kind TEXT NOT NULL, source_id TEXT NOT NULL, PRIMARY KEY (item_id, language)
+        );
+        CREATE INDEX IF NOT EXISTS idx_item_metadata_work ON item_metadata(work_id);
         """
     }
 
@@ -133,6 +139,12 @@ public final class LibraryStore: @unchecked Sendable {
                     }
                 }
             }
+            // Downloaded details outlive a rescan; those of works that are gone
+            // do not.
+            try run(
+                "DELETE FROM item_metadata WHERE source_kind=? AND source_id=? AND work_id NOT IN (SELECT id FROM works)",
+                [.text(source.sourceKind), .text(source.sourceID)]
+            )
             try execute("COMMIT;")
         } catch {
             try? execute("ROLLBACK;")
@@ -176,6 +188,7 @@ public final class LibraryStore: @unchecked Sendable {
         try execute("BEGIN IMMEDIATE;")
         do {
             try deleteSourceLocked(kind: kind, sourceID: sourceID)
+            try run("DELETE FROM item_metadata WHERE source_kind=? AND source_id=?", [.text(kind), .text(sourceID)])
             try execute("COMMIT;")
         } catch {
             try? execute("ROLLBACK;")
@@ -310,6 +323,113 @@ public final class LibraryStore: @unchecked Sendable {
         let works = try query("SELECT COUNT(*) FROM works", []) { $0.int(0) ?? 0 }.first ?? 0
         let episodes = try query("SELECT COUNT(*) FROM episodes", []) { $0.int(0) ?? 0 }.first ?? 0
         return (works, episodes)
+    }
+
+    // MARK: - Downloaded metadata
+
+    /// Stores what was found for these files next to the scanned rows, which
+    /// stay as they are: a rescan does not lose it, and another language has its
+    /// own. For a show the lowest season describes the work.
+    public func saveMetadata(
+        _ metadata: DirectoryMetadata,
+        sourceKind: String,
+        sourceID: String,
+        paths: [String],
+        language: String
+    ) throws {
+        lock.lock(); defer { lock.unlock() }
+        try execute("BEGIN IMMEDIATE;")
+        do {
+            for path in paths {
+                let rows = try query(
+                    "SELECT id, work_id, season_number, episode_number FROM episodes WHERE source_kind=? AND source_id=? AND remote_path=?",
+                    [.text(sourceKind), .text(sourceID), .text(path)]
+                ) { (id: $0.text(0) ?? "", workID: $0.text(1) ?? "", season: $0.int(2) ?? 0, episode: $0.int(3) ?? 0) }
+                for row in rows {
+                    let common: [SQLValue] = [.text(sourceKind), .text(sourceID)]
+                    guard metadata.isResolved else {
+                        // The answer changed to "nothing", e.g. after a new
+                        // manual match: do not keep showing the old one.
+                        try run(
+                            "DELETE FROM item_metadata WHERE language=? AND (item_id=? OR (item_id=? AND season=?))",
+                            [.text(language), .text(row.id), .text(row.workID), .int(Int64(row.season))]
+                        )
+                        continue
+                    }
+                    let work = metadata.work(for: path)
+                    try run(
+                        """
+                        INSERT INTO item_metadata
+                        (item_id, language, work_id, season, title, year, overview, poster, source_kind, source_id)
+                        VALUES (?,?,?,?,?,?,?,?,?,?)
+                        ON CONFLICT(item_id, language) DO UPDATE SET season=excluded.season, title=excluded.title,
+                          year=excluded.year, overview=excluded.overview, poster=excluded.poster
+                        WHERE excluded.season <= item_metadata.season
+                        """,
+                        [
+                            .text(row.workID), .text(language), .text(row.workID), .int(Int64(row.season)),
+                            .text(work.title), work.year.map { .int(Int64($0)) } ?? .null,
+                            .text(work.overview), .text(work.posterURL),
+                        ] + common
+                    )
+                    guard let episode = metadata.episode(season: row.season, number: row.episode) else { continue }
+                    try run(
+                        """
+                        INSERT OR REPLACE INTO item_metadata
+                        (item_id, language, work_id, season, title, year, overview, poster, source_kind, source_id)
+                        VALUES (?,?,?,?,?,NULL,?,?,?,?)
+                        """,
+                        [
+                            .text(row.id), .text(language), .text(row.workID), .int(Int64(row.season)),
+                            .text(episode.title), .text(episode.overview), .text(episode.stillURL),
+                        ] + common
+                    )
+                }
+            }
+            try execute("COMMIT;")
+        } catch {
+            try? execute("ROLLBACK;")
+            throw error
+        }
+    }
+
+    /// Downloaded details of every work, by work ID.
+    public func workMetadata(language: String) throws -> [String: LibraryItemMetadata] {
+        try itemMetadata("item_id=work_id AND language=?", [.text(language)])
+    }
+
+    /// Downloaded details of one work's episodes, by episode ID.
+    public func episodeMetadata(workID: String, language: String) throws -> [String: LibraryItemMetadata] {
+        try itemMetadata("item_id<>work_id AND language=? AND work_id=?", [.text(language), .text(workID)])
+    }
+
+    private func itemMetadata(_ condition: String, _ values: [SQLValue]) throws -> [String: LibraryItemMetadata] {
+        lock.lock(); defer { lock.unlock() }
+        let rows = try query("SELECT item_id, title, year, overview, poster FROM item_metadata WHERE " + condition, values) { row in
+            (row.text(0) ?? "", LibraryItemMetadata(
+                title: row.text(1) ?? "", year: row.int(2), overview: row.text(3), poster: row.text(4)
+            ))
+        }
+        return Dictionary(rows, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// What a full scan read from the files of a source, by remote path.
+    public func knownRemoteFiles(kind: String, sourceID: String) throws -> [String: KnownRemoteFile] {
+        lock.lock(); defer { lock.unlock() }
+        let rows = try query(
+            """
+            SELECT v.remote_path, v.resolution, v.dynamic_range, v.content_key, w.added_at
+            FROM versions v JOIN works w ON w.id=v.work_id
+            WHERE v.source_kind=? AND v.source_id=? AND v.remote_path IS NOT NULL
+            """,
+            [.text(kind), .text(sourceID)]
+        ) { row in
+            (row.text(0) ?? "", KnownRemoteFile(
+                resolution: row.text(1), dynamicRange: row.text(2), contentKey: row.text(3),
+                addedAt: row.double(4).map(Date.init(timeIntervalSince1970:))
+            ))
+        }
+        return Dictionary(rows, uniquingKeysWith: { first, _ in first })
     }
 
     // MARK: - SQLite helpers

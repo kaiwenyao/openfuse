@@ -1,6 +1,6 @@
 import Foundation
 
-public struct NFOMetadata: Sendable {
+public struct NFOMetadata: Codable, Equatable, Sendable {
     public var title: String?
     public var year: Int?
     public var overview: String?

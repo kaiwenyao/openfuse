@@ -388,6 +388,7 @@ final class AppModel: ObservableObject {
         guard !didRunDeferredStartup else { return }
         didRunDeferredStartup = true
         reloadLibrary()
+        metadataPrefetch.startSchedule()
         guard needsCredentialMigration else { return }
         needsCredentialMigration = false
         // Entry by entry, dropping the plaintext only after each write has been
@@ -428,10 +429,11 @@ final class AppModel: ObservableObject {
         let directory = (path as NSString).deletingLastPathComponent
         let key = "\(sourceID)|\(directory)|\(MetadataLanguage.current().identifier)"
         if let cached = directoryMetadataCache[key] { return cached }
-        if let cached = await metadataService().cachedMetadata(sourceID: sourceID, directoryPath: directory) {
-            directoryMetadataCache[key] = cached
-            return cached
-        }
+        let match = directoryMatchOverrides["\(sourceID)|\(directory)"]
+        if let cached = await metadataService().cachedMetadata(
+            sourceID: sourceID, directoryPath: directory, fileName: (path as NSString).lastPathComponent,
+            matchTitle: match?.title, matchYear: match?.year
+        ) { return cached }
         guard let entries = try? await client.list(path: directory) else { return nil }
         return await loadDirectoryMetadata(source: source, path: directory, entries: entries)
     }
@@ -473,10 +475,11 @@ final class AppModel: ObservableObject {
             guard let sourceID = record.sourceID,
                   let path = record.remotePath else { return nil }
             let directory = (path as NSString).deletingLastPathComponent
-            var metadata = directoryMetadataCache["\(sourceID)|\(directory)"]
-            if metadata == nil {
-                metadata = await metadataService().cachedMetadata(sourceID: sourceID, directoryPath: directory)
-            }
+            let match = directoryMatchOverrides["\(sourceID)|\(directory)"]
+            let metadata = await metadataService().cachedMetadata(
+                sourceID: sourceID, directoryPath: directory, fileName: (path as NSString).lastPathComponent,
+                matchTitle: match?.title, matchYear: match?.year
+            )
             let parsed = VideoNaming.parse(fileName: (path as NSString).lastPathComponent, parentFolder: directory)
             if let season = parsed.season, let episode = parsed.episode,
                let found = metadata?.episode(season: season, number: episode),
@@ -819,6 +822,7 @@ final class AppModel: ObservableObject {
             }
             try sourceStore.upsert(source)
             sources = sourceStore.sources
+            metadataPrefetch.enqueue(.webdav(source))
             if let keychainError {
                 // The source still works for this run through the in-memory copy;
                 // nothing was written to disk.
@@ -843,6 +847,7 @@ final class AppModel: ObservableObject {
         try? sourceStore.remove(id: source.id)
         CredentialStore.delete(account: source.id)
         sources = sourceStore.sources
+        metadataPrefetch.remove(.webdav(source))
         if passwordUpdateSource?.id == source.id { passwordUpdateSource = nil }
         if let browsingSource, browsingSource.id == source.id {
             self.browsingSource = nil
@@ -1316,7 +1321,7 @@ final class AppModel: ObservableObject {
 
     // MARK: - Jellyfin
 
-    func jellyfinToken(for source: JellyfinSource) -> String? {
+    func jellyfinToken(for source: JellyfinSource, prompting: Bool = true) -> String? {
         let environment = ProcessInfo.processInfo.environment
         if let override = environment[source.kind == "emby" ? "OPENFUSE_EMBY_TOKEN" : "OPENFUSE_JELLYFIN_TOKEN"],
            !override.isEmpty {
@@ -1326,7 +1331,7 @@ final class AppModel: ObservableObject {
             return override
         }
         if let cached = sessionJellyfinTokens[source.id] { return cached }
-        return credential(account: source.id, service: "com.openfuse.jellyfin")
+        return credential(account: source.id, service: "com.openfuse.jellyfin", prompting: prompting)
     }
 
     func smbPassword(for source: SMBSource) -> String? {
@@ -1364,6 +1369,7 @@ final class AppModel: ObservableObject {
             smbSources = smbStore.sources
             statusMessage = "已添加 \(source.name)"
             await scanSMBSource(source)
+            metadataPrefetch.enqueue(.smb(source), reason: .scanned)
             return source
         } catch {
             statusMessage = "SMB 添加失败：\(error.localizedDescription)"
@@ -1404,6 +1410,7 @@ final class AppModel: ObservableObject {
         CredentialStore.delete(account: source.id, service: "com.openfuse.smb")
         try? libraryStore.removeSource(kind: "smb", sourceID: source.id)
         smbSources = smbStore.sources
+        metadataPrefetch.remove(.smb(source))
         reloadLibrary()
     }
 
@@ -1625,6 +1632,7 @@ final class AppModel: ObservableObject {
             }
             try jellyfinStore.upsert(source)
             jellyfinSources = jellyfinStore.sources
+            metadataPrefetch.enqueue(.jellyfin(source))
             let storage = rememberInKeychain ? "登录令牌已存入 Keychain" : "登录令牌仅用于本次会话"
             statusMessage = "已添加 \(source.name)（\(serverKind == "emby" ? "Emby" : "Jellyfin")），共 \(views.count) 个媒体库，\(storage)"
             return source
@@ -1687,6 +1695,7 @@ final class AppModel: ObservableObject {
         CredentialStore.delete(account: source.id, service: "com.openfuse.jellyfin")
         sessionJellyfinTokens.removeValue(forKey: source.id)
         jellyfinSources = jellyfinStore.sources
+        metadataPrefetch.remove(.jellyfin(source))
         reloadLibrary()
         if case .jellyfinBrowser(let browsing) = route, browsing.id == source.id {
             route = .home
@@ -1809,8 +1818,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func jellyfinClient(for source: JellyfinSource) -> JellyfinClient? {
-        guard let token = jellyfinToken(for: source) else { return nil }
+    func jellyfinClient(for source: JellyfinSource, prompting: Bool = true) -> JellyfinClient? {
+        guard let token = jellyfinToken(for: source, prompting: prompting) else { return nil }
         return JellyfinClient(source: source, token: token)
     }
 
@@ -1914,9 +1923,13 @@ final class AppModel: ObservableObject {
     func reloadLibrary() {
         do {
             let stored = try libraryStore.works()
-            libraryWorks = stored.map { work in
+            let downloaded = try libraryStore.workMetadata(language: MetadataLanguage.current().identifier)
+            libraryWorks = stored.map { indexed in
+                let work = downloaded[indexed.id].map(indexed.applying) ?? indexed
                 if let override = libraryOverrides[work.id] {
-                    return override.apply(to: work)
+                    var corrected = override.apply(to: work)
+                    if override.title?.isEmpty == false { corrected.groupingTitle = nil }
+                    return corrected
                 }
                 return work
             }
@@ -2066,7 +2079,10 @@ final class AppModel: ObservableObject {
         return OMDbClient(apiKey: key, baseURL: base)
     }
 
-    private func metadataService() -> RemoteMetadataService {
+    /// Whole sources in the background; see `MetadataPrefetchController`.
+    private(set) lazy var metadataPrefetch = MetadataPrefetchController(model: self)
+
+    func metadataService() -> RemoteMetadataService {
         let language = MetadataLanguage.current()
         if let metadataServiceInstance, metadataServiceInstance.language == language {
             return metadataServiceInstance
@@ -2096,10 +2112,11 @@ final class AppModel: ObservableObject {
         source: WebDAVSource,
         path: String,
         entries: [RemoteEntry],
-        force: Bool = false
+        force: Bool = false,
+        refresh: MetadataRefresh = .whenStale
     ) async -> DirectoryMetadata? {
         let key = "\(source.id)|\(path)|\(MetadataLanguage.current().identifier)"
-        if !force, let cached = directoryMetadataCache[key] {
+        if !force, let cached = directoryMetadataCache[key], cached.covers(entries.filter { !$0.isDirectory && $0.isPlayableVideo }) {
             if Self.isStaleFailure(cached, failedAt: directoryMetadataFailureDates[key]) {
                 directoryMetadataCache.removeValue(forKey: key)
             } else {
@@ -2109,60 +2126,22 @@ final class AppModel: ObservableObject {
         guard let client = webdavClient(for: source) else { return nil }
         if force { directoryMetadataCache.removeValue(forKey: key) }
 
-        let videos = entries.filter { !$0.isDirectory && $0.isPlayableVideo }
-        let firstVideo = videos.first
-        let episodic = videos.contains {
-            VideoNaming.parse(fileName: $0.name, parentFolder: path).episode != nil
-        }
-        let parentPath = (path as NSString).deletingLastPathComponent
-        let hasParent = !parentPath.isEmpty && parentPath != path
-
-        // NFO is optional and failures are ignored so browsing never depends on
-        // metadata. A season folder describes the show through its parent's
-        // tvshow.nfo; the per-episode NFO next to the video only names that
-        // episode and must not become the work's title.
-        var nfo: NFOMetadata?
-        let candidates: [String] = episodic
-            ? ["tvshow.nfo"]
-            : ["movie.nfo"] + (firstVideo.map { [$0.fileBaseName + ".nfo"] } ?? [])
-        var directories = [path]
-        if hasParent { directories.append(parentPath) }
-        for directory in directories {
-            for candidate in candidates {
-                let nfoPath = directory.isEmpty ? candidate : directory + "/" + candidate
-                if let (data, _) = try? await client.fetch(path: nfoPath),
-                   let parsed = NFOReader.parse(data: data, baseURL: client.url(for: directory, isDirectory: true)) {
-                    nfo = parsed
-                    break
-                }
-            }
-            if nfo != nil { break }
-        }
-        // A picture shipped in the folder (poster.jpg, folder.jpg, …) is used
-        // only when neither the NFO nor the matched work provides one. A
-        // season folder usually keeps it one level up.
-        var directoryPosterURL = Self.directoryPosterPath(in: entries, firstVideo: firstVideo)
-            .map { client.url(for: $0).absoluteString }
-        if directoryPosterURL == nil, nfo?.posterURL == nil, episodic, hasParent,
-           let parentEntries = try? await client.list(path: parentPath) {
-            directoryPosterURL = Self.directoryPosterPath(in: parentEntries, firstVideo: nil)
-                .map { client.url(for: $0).absoluteString }
-        }
-        let override = libraryOverrides["webdav:\(source.id):\(path)"]
         let match = directoryMatchOverrides["\(source.id)|\(path)"]
-        let metadata = await metadataService().metadata(
-            sourceID: source.id,
-            directoryPath: path,
+        let service = metadataService()
+        let metadata = await DirectoryMetadataResolver(service: service, reader: client, sourceID: source.id).metadata(
+            path: path,
             entries: entries,
-            nfo: nfo,
-            override: override,
+            override: libraryOverrides["webdav:\(source.id):\(path)"],
             matchTitle: match?.title,
             matchYear: match?.year,
-            directoryPosterURL: directoryPosterURL
+            refresh: refresh
         )
         if let metadata {
             directoryMetadataCache[key] = metadata
             directoryMetadataFailureDates[key] = metadata.matchState == "networkFailure" ? Date() : nil
+            metadataPrefetch.didLoad(
+                metadata, sourceID: source.id, path: path, entries: entries, language: service.language.identifier
+            )
         }
         return metadata
     }
@@ -2177,28 +2156,13 @@ final class AppModel: ObservableObject {
         return Date().timeIntervalSince(failedAt) >= metadataFailureTTL
     }
 
-    /// Same naming rule as the library scanner: poster / folder / cover, any
-    /// name containing "poster", or a picture named like the video.
-    static func directoryPosterPath(in entries: [RemoteEntry], firstVideo: RemoteEntry?) -> String? {
-        let images = entries.filter { !$0.isDirectory && LibraryScanner.imageExtensions.contains($0.fileExtension) }
-        if let named = images.first(where: {
-            ["poster", "folder", "cover"].contains($0.fileBaseName.lowercased())
-                || $0.name.lowercased().contains("poster")
-        }) {
-            return named.path
-        }
-        guard let firstVideo else { return nil }
-        return images.first {
-            $0.fileBaseName.lowercased() == firstVideo.fileBaseName.lowercased()
-        }?.path
-    }
-
     /// Re-resolves one directory after a failed match without discarding the
     /// rest of the source's cached metadata.
     func retryDirectoryMetadata(source: WebDAVSource, path: String, entries: [RemoteEntry]) async -> DirectoryMetadata? {
         let key = "\(source.id)|\(path)|\(MetadataLanguage.current().identifier)"
         directoryMetadataCache.removeValue(forKey: key)
         directoryMetadataFailureDates[key] = nil
+        await metadataService().retryNow()
         return await loadDirectoryMetadata(source: source, path: path, entries: entries, force: true)
     }
 
@@ -2216,8 +2180,9 @@ final class AppModel: ObservableObject {
 
     func refreshDirectoryMetadata(source: WebDAVSource, path: String, entries: [RemoteEntry]) async -> DirectoryMetadata? {
         directoryMetadataCache.removeValue(forKey: "\(source.id)|\(path)|\(MetadataLanguage.current().identifier)")
-        await metadataService().clearCache(sourceID: source.id, directoryPath: path)
-        return await loadDirectoryMetadata(source: source, path: path, entries: entries, force: true)
+        await metadataService().forgetSessionResults()
+        await metadataService().retryNow()
+        return await loadDirectoryMetadata(source: source, path: path, entries: entries, force: true, refresh: .force)
     }
 
     private func enrichWithTMDB(_ library: ScannedLibrary) async -> (library: ScannedLibrary, matched: Int) {
@@ -2320,13 +2285,17 @@ final class AppModel: ObservableObject {
                     Task { @MainActor in self.scanProgress = value }
                 }
             )
-            guard !token.isCancelled else { throw LibraryScanError.cancelled }
             let enriched = await enrichWithTMDB(scanned)
+            // The source may have been removed while it was being scanned.
+            guard !token.isCancelled, sources.contains(where: { $0.id == source.id }) else {
+                throw LibraryScanError.cancelled
+            }
             try libraryStore.replace(
                 source: enriched.library,
                 preservingRemotePrefixes: scanned.failedPaths
             )
             reloadLibrary()
+            metadataPrefetch.didScan(source, rejectedPaths: scanned.rejectedPaths)
             let counts = (try? libraryStore.counts()) ?? (works: 0, episodes: 0)
             let tmdbMatched = tmdbAvailable
                 ? ((try? libraryStore.works())?.filter { $0.poster?.hasPrefix("remote:") == true }.count ?? 0)
@@ -2414,6 +2383,7 @@ final class AppModel: ObservableObject {
             groups = groups.filter { group in
                 group.works.contains {
                     $0.title.localizedCaseInsensitiveContains(query)
+                        || ($0.groupingTitle ?? "").localizedCaseInsensitiveContains(query)
                         || ($0.overview ?? "").localizedCaseInsensitiveContains(query)
                 }
             }
@@ -2566,9 +2536,13 @@ final class AppModel: ObservableObject {
         poster: String?
     ) {
         let existing = libraryOverrides[workID]
+        // A downloaded title the user left alone is not a correction; saving it
+        // as one would also change which works are grouped together.
+        let current = currentWork(id: workID)
+        let isDownloaded = current?.groupingTitle != nil && title == current?.title
         let override = LibraryOverride(
             workID: workID,
-            title: title?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+            title: isDownloaded ? nil : title?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
             year: year,
             overview: overview?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
             poster: normalizePoster(poster),
@@ -2727,6 +2701,7 @@ final class AppModel: ObservableObject {
                         "season": episode.seasonNumber,
                         "episode": episode.episodeNumber,
                         "title": episode.title,
+                        "overview": episode.overview ?? "",
                         "versions": episode.versions.map { $0.label },
                     ]
                 },
@@ -2784,7 +2759,9 @@ final class AppModel: ObservableObject {
     }
 
     func mergedEpisodes(for group: LibraryGroup) -> [MergedLibraryEpisode] {
-        (try? LibraryAggregation.mergedEpisodes(group: group, store: libraryStore)) ?? []
+        (try? LibraryAggregation.mergedEpisodes(
+            group: group, store: libraryStore, metadataLanguage: MetadataLanguage.current().identifier
+        )) ?? []
     }
 
     func playMergedVersion(_ version: MergedLibraryVersion) {

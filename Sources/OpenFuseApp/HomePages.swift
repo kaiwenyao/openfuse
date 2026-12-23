@@ -209,6 +209,10 @@ struct HomeView: View {
                     Button("扫描 Jellyfin：\(source.name)") { model.startJellyfinScan(source) }
                 }
             }
+            if !model.sources.isEmpty || !model.jellyfinSources.isEmpty || !model.smbSources.isEmpty {
+                Divider()
+                Button("更新全部影视资料") { model.metadataPrefetch.enqueueAll(reason: .manual) }
+            }
         } label: {
             Label("扫描", systemImage: "arrow.triangle.2.circlepath")
         }
@@ -586,6 +590,7 @@ struct HomeView: View {
                                 ) {
                                     Button("浏览") { model.browse(source) }
                                     Button("扫描到媒体库") { model.startWebDAVScan(source) }
+                                    Button("更新影视资料") { model.metadataPrefetch.enqueue(.webdav(source), reason: .manual) }
                                     Button("更新密码…") { model.requestPasswordUpdate(for: source) }
                                     Divider()
                                     Button("移除来源…", role: .destructive) { pendingRemoval = .webdav(source) }
@@ -604,6 +609,7 @@ struct HomeView: View {
                                 ) {
                                     Button("浏览") { model.browseJellyfin(source) }
                                     Button("扫描到媒体库") { model.startJellyfinScan(source) }
+                                    Button("更新影视资料") { model.metadataPrefetch.enqueue(.jellyfin(source), reason: .manual) }
                                     Divider()
                                     Button("移除来源…", role: .destructive) { pendingRemoval = .jellyfin(source) }
                                 }
@@ -640,6 +646,7 @@ struct HomeView: View {
                                     open: { Task { await model.scanSMBSource(source) } }
                                 ) {
                                     Button("扫描到媒体库") { Task { await model.scanSMBSource(source) } }
+                                    Button("更新影视资料") { model.metadataPrefetch.enqueue(.smb(source), reason: .manual) }
                                     Divider()
                                     Button("移除来源…", role: .destructive) { pendingRemoval = .smb(source) }
                                 }

@@ -43,8 +43,8 @@ final class ImageLoader {
     }
 
     nonisolated static let memoryCostLimit = 96 * 1024 * 1024
-    nonisolated static let diskMaxBytes: Int64 = 256 * 1024 * 1024
-    nonisolated static let diskMaxFiles = 1500
+    nonisolated static let diskMaxBytes: Int64 = 512 * 1024 * 1024
+    nonisolated static let diskMaxFiles = 4000
     static let negativeTTL: TimeInterval = 5 * 60
     static let requestTimeout: TimeInterval = 15
     static let resourceTimeout: TimeInterval = 30
@@ -76,7 +76,7 @@ final class ImageLoader {
     private var inFlight: [String: InFlight] = [:]
     private var failures: [String: Date] = [:]
     /// Pruning enumerates and `stat`s the whole cache directory, so doing it
-    /// after every write meant ~1500 stat calls per downloaded poster.
+    /// after every write meant thousands of stat calls per downloaded poster.
     private var writesSincePrune = 0
     private static let pruneInterval = 32
     /// Caps concurrent ImageIO decodes; see `decode(_:maxPixelSize:)`.
@@ -121,6 +121,13 @@ final class ImageLoader {
         let ms = Int((CFAbsoluteTimeGetCurrent() - started) * 1000)
         record(url: url, maxPixelSize: maxPixelSize, source: source, ms: ms, bytes: data.count, retries: retries)
         return image
+    }
+
+    /// Puts a picture into the disk cache without decoding it.
+    func prefetch(_ url: URL) async {
+        let file = diskDirectory.appendingPathComponent(Self.diskKey(for: url) + ".img")
+        guard !FileManager.default.fileExists(atPath: file.path) else { return }
+        _ = try? await data(for: url)
     }
 
     func removeAll() {

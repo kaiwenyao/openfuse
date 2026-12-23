@@ -731,6 +731,7 @@ public enum LibraryScanner {
         var visited = 0
         var downloadedPosters = 0
         var failedPaths: [String] = []
+        var rejectedPaths: [String] = []
         if let posterCacheDirectory {
             try? FileManager.default.createDirectory(at: posterCacheDirectory, withIntermediateDirectories: true)
         }
@@ -890,6 +891,7 @@ public enum LibraryScanner {
 
                 if let (header, _) = try? await client.fetch(path: entry.path, range: 0..<64),
                    !MediaSignature.looksLikeVideo(name: entry.name, header: header) {
+                    rejectedPaths.append(entry.path)
                     continue
                 }
                 let probe = await probeRemoteHeight(entry.path)
@@ -914,12 +916,14 @@ public enum LibraryScanner {
             if visited > maxFiles { break }
         }
         if candidates.isEmpty { throw LibraryScanError.noMedia }
-        return buildLibrary(
+        var library = buildLibrary(
             candidates: candidates,
             sourceKind: "webdav",
             sourceID: source.id,
             sourceName: source.name,
             failedPaths: failedPaths
         )
+        library.rejectedPaths = rejectedPaths
+        return library
     }
 }

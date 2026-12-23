@@ -158,29 +158,32 @@ struct MainShellView<Content: View>: View {
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack {
-                AddSourceMenu {
-                    Label("添加来源", systemImage: "plus")
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(Theme.secondary)
-                        .padding(.vertical, 6)
-                        .contentShape(Rectangle())
+            VStack(spacing: 0) {
+                MetadataPrefetchStatusView(controller: model.metadataPrefetch)
+                HStack {
+                    AddSourceMenu {
+                        Label("添加来源", systemImage: "plus")
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(Theme.secondary)
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
+                    }
+                    .fixedSize()
+                    Spacer()
+                    Button { model.showSettings = true } label: {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(Theme.secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("设置（⌘,）")
+                    .accessibilityLabel("设置")
                 }
-                .fixedSize()
-                Spacer()
-                Button { model.showSettings = true } label: {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(Theme.secondary)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("设置（⌘,）")
-                .accessibilityLabel("设置")
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
         }
     }
 }

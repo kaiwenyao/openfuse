@@ -177,6 +177,7 @@ struct LibraryDetailView: View {
         .navigationTitle(primary.title)
         .toolbar { toolbar }
         .task { await load() }
+        .onReceive(model.metadataPrefetch.libraryDidChange) { mergedEpisodes = model.mergedEpisodes(for: activeGroup) }
         .sheet(isPresented: $showEdit) {
             LibraryEditView(work: primary)
                 .environmentObject(model)
