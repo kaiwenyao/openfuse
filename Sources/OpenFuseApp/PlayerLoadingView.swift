@@ -1,3 +1,4 @@
+import OpenFuseCore
 import SwiftUI
 
 /// Shown immediately after tapping Continue Watching. The home page is already
@@ -6,10 +7,12 @@ import SwiftUI
 struct PlayerLoadingView: View {
     @EnvironmentObject private var model: AppModel
 
-    /// Two honest stages rather than one static sentence: "resolving" while the
-    /// source is being read, "opening" once the engine exists.
+    /// This page only covers resolving the source: asking the server about the
+    /// file. No video data is transferred yet, so there is no speed to show;
+    /// the player's own HUD takes over with one as soon as the engine opens
+    /// the stream.
     private var stageLabel: String {
-        model.player == nil ? "正在解析来源…" : "正在打开视频…"
+        PlaybackSourceKind.isRemote(model.loadingSourceKind) ? "正在连接服务器，读取视频信息…" : "正在打开视频…"
     }
 
     var body: some View {

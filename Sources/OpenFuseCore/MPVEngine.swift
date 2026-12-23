@@ -69,7 +69,6 @@ public final class MPVEngine: @unchecked Sendable {
     private var lastTimeNotification: CFTimeInterval = 0
     private var cacheState = MPVCacheState()
     private var lastCacheNotification: CFTimeInterval = 0
-    private var hasSignaledFirstFrame = false
     /// Environment captured at init so the timing policy and the render path
     /// agree on the same values for the whole engine lifetime.
     private let environment: [String: String]
@@ -102,8 +101,11 @@ public final class MPVEngine: @unchecked Sendable {
     public var onCacheStateChanged: ((MPVCacheState) -> Void)?
     /// `paused-for-cache`.
     public var onBufferingChanged: ((Bool) -> Void)?
-    /// Fired once per file when mpv reports the first decoded video frame; used
-    /// to retire the "正在打开…" HUD even when resuming at a non-zero position.
+    /// `seeking`: true from a seek until its picture is ready.
+    public var onSeekingChanged: ((Bool) -> Void)?
+    /// Fired when playback (re)starts after a load or a seek
+    /// (`MPV_EVENT_PLAYBACK_RESTART`); used to retire the "正在打开…" HUD even
+    /// when resuming at a non-zero position.
     public var onFirstVideoFrame: (() -> Void)?
 
     public private(set) var snapshot = MPVSnapshot(position: 0, duration: 0, isPaused: true, tracks: [])
@@ -224,7 +226,7 @@ public final class MPVEngine: @unchecked Sendable {
         mpv_observe_property(handle, 0, "cache-buffering-state", MPV_FORMAT_NONE)
         mpv_observe_property(handle, 0, "paused-for-cache", MPV_FORMAT_FLAG)
         mpv_observe_property(handle, 0, "cache-speed", MPV_FORMAT_INT64)
-        mpv_observe_property(handle, 0, "video-frame-info", MPV_FORMAT_NONE)
+        mpv_observe_property(handle, 0, "seeking", MPV_FORMAT_FLAG)
         mpv_request_log_messages(handle, logLevel)
 
         // Strong capture: the event loop must keep the engine alive for its
@@ -274,6 +276,7 @@ public final class MPVEngine: @unchecked Sendable {
         onCacheChanged = nil
         onCacheStateChanged = nil
         onBufferingChanged = nil
+        onSeekingChanged = nil
         onFirstVideoFrame = nil
         guard let handle else { return }
         commandAsync(["quit"])
@@ -596,6 +599,8 @@ public final class MPVEngine: @unchecked Sendable {
                 }
                 refreshTracks()
                 DispatchQueue.main.async { [weak self] in self?.onFileLoaded?() }
+            case MPV_EVENT_PLAYBACK_RESTART:
+                DispatchQueue.main.async { [weak self] in self?.onFirstVideoFrame?() }
             case MPV_EVENT_PROPERTY_CHANGE:
                 handlePropertyChange(event)
             case MPV_EVENT_END_FILE:
@@ -665,10 +670,11 @@ public final class MPVEngine: @unchecked Sendable {
             cacheState.speedBytesPerSecond = Double(value.assumingMemoryBound(to: Int64.self).pointee)
             cacheState.hasSpeedSample = true
             emitCacheState()
-        case "video-frame-info":
-            guard !hasSignaledFirstFrame else { return }
-            hasSignaledFirstFrame = true
-            DispatchQueue.main.async { [weak self] in self?.onFirstVideoFrame?() }
+        case "seeking":
+            // Unavailable (no file) means nothing is seeking.
+            let seeking = property.format == MPV_FORMAT_FLAG
+                && property.data?.assumingMemoryBound(to: Int32.self).pointee == 1
+            DispatchQueue.main.async { [weak self] in self?.onSeekingChanged?(seeking) }
         case "cache-buffering-state":
             if let raw = getPropertyString("cache-buffering-state"), let percent = Int(raw) {
                 cacheState.bufferingPercent = percent

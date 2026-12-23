@@ -2,12 +2,12 @@ import OpenFuseCore
 import SwiftUI
 
 /// Centered loading/buffering HUD, modelled on IINA's `BufferIndicatorView`:
-/// a spinner, "Buffering… N%" while `paused-for-cache`, and a detail line with
-/// the forward cache size and the download speed (`fw-bytes` /
-/// `raw-input-rate`). While the file is still opening it shows "Opening…"
-/// instead of a percentage.
+/// a spinner, the stage (opening, seeking, "Buffering… N%", reconnecting) and a
+/// detail line with the measured download speed. The speed comes from
+/// `PlaybackTransferMonitor`, because mpv reports none before the file is open
+/// and a stale one during a seek.
 ///
-/// The panel is delayed by 250 ms and kept up for at least 500 ms. A local seek
+/// The panel is delayed by 250 ms (1 s for opening a local file) and kept up for at least 500 ms. A local seek
 /// that buffers for 60 ms used to paint and tear down a large centred panel,
 /// which read as a flicker; the same delay pattern is already used for
 /// `RemoteImage`'s spinner.
@@ -17,22 +17,35 @@ struct PlayerCacheHUD: View {
     @State private var visible = false
     @State private var showTask: Task<Void, Never>?
     @State private var hideTask: Task<Void, Never>?
+    /// Keeps the last text up during the minimum display time.
+    @State private var lastStage = PlaybackLoadingStage.opening
+    /// Slowly refreshed copy of the numbers for VoiceOver, which would
+    /// otherwise read a new speed twice a second.
+    @State private var spokenDetail = ""
 
     private static let showDelay: UInt64 = 250_000_000
+    /// A local file normally opens well within this; no panel flashes by.
+    private static let localOpenDelay: UInt64 = 1_000_000_000
     private static let minimumVisible: UInt64 = 500_000_000
 
-    private var wanted: Bool {
-        player.isBuffering || player.isOpening || player.isNetworkStalled || player.isReconnecting
-    }
+    private static let spokenInterval: UInt64 = 10_000_000_000
+
+    private var stage: PlaybackLoadingStage { player.loadingStage ?? lastStage }
 
     var body: some View {
-        Group {
+        ZStack {
+            // `onAppear` never fires for an empty view. Without this anchor the
+            // HUD missed the state it was created in, so opening a slow file
+            // showed a plain black window.
+            Color.clear
+                .frame(width: 1, height: 1)
+                .allowsHitTesting(false)
             if visible {
                 VStack(spacing: 10) {
                     ProgressView()
                         .controlSize(.regular)
                         .tint(.white)
-                    Text(title)
+                    Text(PlaybackLoadingText.title(stage, percent: player.bufferingPercent))
                         .font(.headline)
                         .foregroundStyle(.white)
                     if let detail {
@@ -58,13 +71,28 @@ struct PlayerCacheHUD: View {
                     player.play(userInitiated: true)
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel(player.isNetworkStalled ? "\(title)。点按或按空格重试" : title)
+                .accessibilityLabel(player.isNetworkStalled ? "连接中断。点按或按空格重试" : PlaybackLoadingText.title(stage))
+                .accessibilityValue(spokenDetail)
+                .task(id: stage) {
+                    while !Task.isCancelled {
+                        spokenDetail = detail ?? ""
+                        // The first text is usually "connecting"; follow up
+                        // once a speed exists, then only now and then.
+                        let interval = player.transferReading.bytesPerSecond == nil ? 2_000_000_000 : Self.spokenInterval
+                        try? await Task.sleep(nanoseconds: interval)
+                    }
+                }
                 .transition(.opacity)
             }
         }
         .animation(.easeInOut(duration: 0.18), value: visible)
-        .onAppear { refresh(wanted) }
-        .onChange(of: wanted) { _, value in refresh(value) }
+        .onAppear { refresh(player.loadingStage != nil) }
+        .onChange(of: player.loadingStage) { _, value in
+            if let value { lastStage = value }
+        }
+        // Separate from the stage: a change of stage must not restart the
+        // 250 ms delay.
+        .onChange(of: player.loadingStage != nil) { _, value in refresh(value) }
         .onDisappear {
             showTask?.cancel()
             hideTask?.cancel()
@@ -76,8 +104,9 @@ struct PlayerCacheHUD: View {
         hideTask?.cancel()
         if wanted {
             guard !visible else { return }
+            let localOpen = !player.isNetworkSource && player.isOpening
             showTask = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: Self.showDelay)
+                try? await Task.sleep(nanoseconds: localOpen ? Self.localOpenDelay : Self.showDelay)
                 guard !Task.isCancelled else { return }
                 visible = true
             }
@@ -91,38 +120,20 @@ struct PlayerCacheHUD: View {
         }
     }
 
-    private var title: String {
-        if player.isReconnecting {
-            return "正在重新连接…"
-        }
-        if player.isNetworkStalled {
-            return "连接中断"
-        }
-        if player.isBuffering {
-            let percent = min(max(player.bufferingPercent, 0), 100)
-            return percent > 0 ? "缓冲中 \(percent)%" : "缓冲中…"
-        }
-        return "正在打开…"
-    }
-
     private var detail: String? {
         // Local files never show a network speed measurement.
-        guard player.isNetworkSource else { return nil }
-        guard player.hasSpeedSample else { return "测速中…" }
-        var pieces: [String] = []
-        if player.cacheBytes > 0 {
-            pieces.append(Self.byteCount(player.cacheBytes))
-        }
-        pieces.append(player.cacheSpeed >= 1 ? Self.speed(player.cacheSpeed) : "0 B/s")
-        return pieces.joined(separator: " · ")
+        player.isNetworkSource ? player.loadingDetail(stage) : nil
     }
+}
 
-    private static func byteCount(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .binary)
-    }
-
-    private static func speed(_ bytesPerSecond: Double) -> String {
-        let value = ByteCountFormatter.string(fromByteCount: Int64(max(0, bytesPerSecond)), countStyle: .binary)
-        return "\(value)/s"
+extension PlayerModel {
+    func loadingDetail(_ stage: PlaybackLoadingStage) -> String {
+        guard isNetworkSource else { return "" }
+        return PlaybackLoadingText.detail(
+            stage,
+            reading: transferReading,
+            cachedBytes: cacheBytes,
+            secondsLeft: bufferingSecondsLeft
+        )
     }
 }

@@ -150,6 +150,7 @@ final class AppModel: ObservableObject {
     @Published var jellyfinDetailSelections: [String: JellyfinDetailSelection] = [:]
     @Published var loadingTitle = ""
     @Published var loadingSubtitle = ""
+    var loadingSourceKind: String? { lastLoadingRecord?.sourceKind }
     /// Poster already associated with the record being resumed. The loading page
     /// paints it dimmed so the transition from the card keeps its visual anchor
     /// instead of cutting to a bare spinner. Only sources that can produce an
@@ -3131,6 +3132,11 @@ final class AppModel: ObservableObject {
             "cacheUsedBytes": player.cacheBytes,
             "bufferingPercent": player.bufferingPercent,
             "isBuffering": player.isBuffering,
+            "isSeeking": player.isSeeking,
+            "loadingStage": player.loadingStage.map { "\($0)" } ?? "",
+            "loadingBytesPerSecond": player.transferReading.bytesPerSecond as Any? ?? NSNull(),
+            "loadingStageBytes": player.transferReading.stageBytes,
+            "loadingText": player.loadingStage.map(player.loadingDetail) ?? "",
             "isOpening": player.isOpening,
             "bufferedEnd": player.clock.buffered,
             "bufferedRanges": player.clock.bufferedRanges.map { ["start": $0.start, "end": $0.end] },
@@ -3499,9 +3505,27 @@ final class PlayerModel: ObservableObject {
     /// Reloading the same URL at the current position after a broken stream.
     @Published var isReconnecting = false
 
+    /// True while a seek waits for its picture (mpv `seeking`).
+    @Published var isSeeking = false
+    /// Measured download speed and amount, refreshed only while loading.
+    @Published private(set) var transferReading = TransferReading()
+    /// Estimated seconds until buffering ends, when its progress allows one.
+    @Published private(set) var bufferingSecondsLeft: Int?
+    private let transferMonitor = PlaybackTransferMonitor()
+    private var waitEstimator = BufferingWaitEstimator()
+
     /// Local files never show a network speed.
     var isNetworkSource: Bool { item.isRemote }
 
+    /// What the loading HUD is waiting for; `nil` while playback runs. A slow
+    /// local seek shows no HUD, only network ones have something to report.
+    var loadingStage: PlaybackLoadingStage? {
+        if isReconnecting { return .reconnecting }
+        if isNetworkStalled { return .stalled }
+        if isBuffering { return .buffering }
+        if isOpening { return .opening }
+        return isSeeking && isNetworkSource ? .seeking : nil
+    }
 
     var onClose: (() -> Void)?
     var onFinished: (() -> Void)?
@@ -3748,6 +3772,7 @@ final class PlayerModel: ObservableObject {
         engine.setVolume(volume)
         startCacheStalenessTimer()
         PlaybackTrace.mark("playback.load.begin")
+        beginTransferMeasurement()
         engine.load(url: item.playbackURL, startAt: initialPosition)
         PlaybackTrace.mark("playback.load.returned")
         engine.play()
@@ -3874,6 +3899,13 @@ final class PlayerModel: ObservableObject {
             if buffering {
                 self.lastCacheEventAt = self.lastCacheEventAt ?? Date()
             }
+        }
+        engine.onSeekingChanged = { [weak self] seeking in
+            guard let self, self.isSeeking != seeking else { return }
+            self.isSeeking = seeking
+            // The transfer before the seek says nothing about the new one.
+            if seeking, !self.isOpening { self.transferMonitor.beginStage() }
+            self.refreshTransfer()
         }
         engine.onFirstVideoFrame = { [weak self] in
             guard let self else { return }
@@ -4164,6 +4196,7 @@ final class PlayerModel: ObservableObject {
         didAddExternalSubtitles = false
         didApplyInitialSelection = false
         selectionAttempts = 0
+        beginTransferMeasurement()
         engine.load(url: item.playbackURL, startAt: target)
         engine.play()
         controlsPinned = false
@@ -4214,6 +4247,7 @@ final class PlayerModel: ObservableObject {
         cacheStalenessTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.isNetworkSource else { return }
+                self.refreshTransfer()
                 let now = Date()
                 let cacheIdle = now.timeIntervalSince(self.lastCacheEventAt ?? .distantPast)
                 let positionIdle = now.timeIntervalSince(self.lastPositionChangeAt)
@@ -4231,7 +4265,10 @@ final class PlayerModel: ObservableObject {
                     return
                 }
 
-                if positionIdle > 2.5, cacheIdle > 2.5 {
+                // A seek legitimately waits for the server to answer a new
+                // request; calling that a broken connection takes longer.
+                let idleLimit = self.isSeeking ? 10 : 2.5
+                if positionIdle > idleLimit, cacheIdle > idleLimit {
                     self.isNetworkStalled = true
                     self.cacheSpeed = 0
                     self.hasSpeedSample = true
@@ -4240,6 +4277,40 @@ final class PlayerModel: ObservableObject {
                 }
             }
         }
+    }
+
+    private func beginTransferMeasurement() {
+        guard isNetworkSource else { return }
+        var loopbackPort: Int?
+        if case .smb = item.origin { loopbackPort = item.playbackURL.port }
+        transferMonitor.begin(loopbackPort: loopbackPort)
+        transferReading = TransferReading()
+        waitEstimator.reset()
+        bufferingSecondsLeft = nil
+    }
+
+    /// Samples the transfer twice a second for the whole session, so buffering
+    /// starts with a speed already measured; publishes only while loading.
+    private func refreshTransfer() {
+        guard isNetworkSource else { return }
+        var reading = transferMonitor.sample()
+        guard let stage = loadingStage else {
+            waitEstimator.reset()
+            if bufferingSecondsLeft != nil { bufferingSecondsLeft = nil }
+            return
+        }
+        // No attributable connection: mpv's own number is the next best one.
+        if !transferMonitor.hasTrackedConnection, stage == .buffering, hasSpeedSample {
+            reading.bytesPerSecond = cacheSpeed
+        }
+        if stage == .buffering {
+            waitEstimator.add(percent: bufferingPercent, at: ProcessInfo.processInfo.systemUptime)
+        } else {
+            waitEstimator.reset()
+        }
+        if bufferingSecondsLeft != waitEstimator.secondsLeft { bufferingSecondsLeft = waitEstimator.secondsLeft }
+        if transferReading != reading { transferReading = reading }
+        debugTimeline("loading \(stage) \(bufferingPercent)% \(loadingDetail(stage))")
     }
 
     func skip(_ delta: Double) {

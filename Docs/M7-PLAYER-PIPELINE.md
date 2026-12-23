@@ -235,6 +235,15 @@ Scripts/run-acceptance.sh        # 冻结抓帧、简繁 ASS、6ch、续播
 
 和 IINA 的对应关系：`progressLabel`（`Buffering… %d%%`）→ “缓冲中 N%”；`detailLabel`（`used B (speed B/s)`）→ “已缓存大小 · 速度”；IINA 的网络打开提示 “Opening stream…” → “正在打开…”。
 
+#### 加载速度的来源（0.12.0 起）
+
+mpv 在 `file-loaded` 之前没有 `cache-speed`（还没有 demuxer），跳转等待服务器时又停在旧值，所以 HUD 的速度改由 `PlaybackTransferMonitor` 提供：读取本进程播放连接的内核计数 `TCP_CONNECTION_INFO.tcpi_rxbytes`，每 0.5 s 一次、3 s 滑动平均，不发起任何额外请求。
+
+- 归属：mpv 0.42 的 HTTP 客户端是 libcurl，连接带 `SO_KEEPALIVE`，`URLSession`（海报、资料）没有；预览帧引擎通过 `PreviewTransfers` 登记，期间新出现的连接一律不计。找不到可归属的连接时，缓冲阶段退回 mpv 的 `cache-speed`，其余阶段不显示速度。
+- 阶段：打开 / 跳转（`seeking`）/ 缓冲 / 重连 / 中断。收到首字节前显示“正在连接服务器…”，收到后不足约 1 s 显示“测速中…”。跳转、重连会清掉旧速度。
+- “约需 N 秒”只在缓冲时出现，由本次缓冲百分比的实际增长外推；打开和跳转没有已知总量，不估算。
+- `Scripts/run-loading-speed.sh` 用限速夹具核对显示速度（±20%）。
+
 ### 11.3 进度条缓存高亮
 
 `PlayerScrubber` 在未播放轨道上按 `clock.bufferedRanges` 画浅蓝区间（`Theme.accent.opacity(0.42)`），已播放段仍是实心强调色。

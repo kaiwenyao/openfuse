@@ -20,6 +20,24 @@ enum MPVFrameWriter {
         timeout: TimeInterval,
         shouldAbort: (MPVEngine) -> Bool = { _ in false }
     ) -> Data? {
+        // The loading HUD must not count this download as playback.
+        PreviewTransfers.shared.track {
+            captureFrame(
+                engine: engine, url: url, start: start, outputDirectory: outputDirectory,
+                extensions: extensions, timeout: timeout, shouldAbort: shouldAbort
+            )
+        }
+    }
+
+    private static func captureFrame(
+        engine: MPVEngine,
+        url: URL,
+        start: String,
+        outputDirectory: URL,
+        extensions: Set<String>,
+        timeout: TimeInterval,
+        shouldAbort: (MPVEngine) -> Bool
+    ) -> Data? {
         let fm = FileManager.default
         try? fm.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
         removeImages(in: outputDirectory, extensions: extensions)
