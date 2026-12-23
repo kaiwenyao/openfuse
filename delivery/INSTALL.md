@@ -1,10 +1,10 @@
-# OpenFuse 0.9.15 · macOS 安装
+# OpenFuse 0.11.0 · macOS 安装
 
 ## 包内容
 
 ```text
-delivery/OpenFuse-macos.zip              约 30 MiB，自包含 libmpv 及依赖，版本 0.9.15（a0ee20b）
-delivery/OpenFuse-macos.zip.sha256       d32470eccb0a387a7ad537645740134b329d78f2eb4c1289e1ef16b5e323662d
+delivery/OpenFuse-macos.zip              约 30 MiB，自包含 libmpv 及依赖，版本 0.11.0（921d81d）
+delivery/OpenFuse-macos.zip.sha256       67c8228123ce282a3eddfe731c2b92a61070b55112514e99200887199d3c4976
 delivery/install-openfuse-macos.sh       安装/升级脚本
 ```
 

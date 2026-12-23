@@ -1,5 +1,14 @@
 # OpenFuse macOS 交付验证
 
+## 0.11.0 原生界面
+
+- 构建提交 `921d81d`，Apple Silicon，验证环境为 macOS 27.3。
+- `swift test` 262 项，0 失败，2 项实网用例按设计跳过。验收脚本的逐项结果（含失败项）见 [记录](../Docs/0.11.0-NATIVE-UI.md)。
+- ZIP 完整性、SHA-256、安装脚本语法检查通过；可执行文件和 51 个内置动态库没有指向 Homebrew 的依赖；可执行文件标记为最低 14.0、SDK 27.3。
+- 离线安装到临时目录（`--no-launch --sign adhoc`）成功，`codesign --verify --deep --strict` 通过。解包应用能打开首页，并播放本地 HEVC MKV 样片到 4.75 秒，字幕正常。
+- 未验证：macOS 14 / 15 / 26 实机。内置动态库多数标记为最低 macOS 26 / 27（0.9.15 安装包相同）。
+- SHA-256 为 `67c8228123ce282a3eddfe731c2b92a61070b55112514e99200887199d3c4976`。
+
 ## 0.9.15 单集简介
 
 - 构建提交 `a0ee20b`，Apple Silicon，验证环境为 macOS 27.2.1。

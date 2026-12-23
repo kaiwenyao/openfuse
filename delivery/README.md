@@ -1,6 +1,6 @@
-# OpenFuse 0.9.15 · macOS 交付包
+# OpenFuse 0.11.0 · macOS 交付包
 
-本版让每一部剧都能读完整简介：所有详情页的总简介可以展开阅读全文；WebDAV 季页的「当前选集」和媒体库的单集条目显示该集的完整简介。单集标题与简介按「设置 › 影视资料」选择的语言补齐（新增中文维基百科等分集列表与 Bangumi 中/日文简介），该语言没有时回退英文并注明。[记录](../Docs/0.9.15-SEASON-OVERVIEWS.md)
+macOS 界面重做，对标 Infuse，全部使用系统原生控件：侧栏列出所有来源，首页改为横向片架，详情页有大图背景，播放器悬浮面板与各种提示、表单统一样式。[记录](../Docs/0.11.0-NATIVE-UI.md)
 
 ## 安装
 
@@ -18,8 +18,8 @@ bash install-openfuse-macos.sh --app OpenFuse-macos.zip
 
 | 路径 | 说明 |
 | --- | --- |
-| `OpenFuse-macos.zip` | Apple Silicon 自包含应用。版本为 `0.9.15`，构建提交为 `a0ee20b`。 |
-| `OpenFuse-macos.zip.sha256` | `d32470eccb0a387a7ad537645740134b329d78f2eb4c1289e1ef16b5e323662d` |
+| `OpenFuse-macos.zip` | Apple Silicon 自包含应用。版本为 `0.11.0`，构建提交为 `921d81d`。 |
+| `OpenFuse-macos.zip.sha256` | `67c8228123ce282a3eddfe731c2b92a61070b55112514e99200887199d3c4976` |
 | `install-openfuse-macos.sh` | 安装和升级脚本 |
-| `TEST-RESULTS.md` | 0.9.15 安装包验收及历史测试结果 |
+| `TEST-RESULTS.md` | 0.11.0 安装包验收及历史测试结果 |
 | `screenshots/`、`recording/`、`evidence/` | 0.9.2 界面改版的历史截图、录屏与运行时报告 |

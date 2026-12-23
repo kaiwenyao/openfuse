@@ -92,7 +92,7 @@ curl -fL --proto '=https' --proto-redir '=https' \
 | 用途 | 命令 |
 | --- | --- |
 | 离线安装已下载的 ZIP | `bash install-openfuse-macos.sh --app OpenFuse-macos.zip` |
-| 安装指定版本 | `bash install-openfuse-macos.sh --release v0.9.15` |
+| 安装指定版本 | `bash install-openfuse-macos.sh --release v0.11.0` |
 | 安装到其他目录 | `bash install-openfuse-macos.sh --prefix ~/Applications` |
 | 卸载（保留来源和观看记录） | `bash install-openfuse-macos.sh --uninstall` |
 
