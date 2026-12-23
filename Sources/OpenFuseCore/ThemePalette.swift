@@ -16,17 +16,19 @@ public enum ThemePalette {
         }
     }
 
-    public static let background = Pair(light: 0xF5F6F8, dark: 0x0B0D11)
-    public static let backgroundAlt = Pair(light: 0xE9EEF6, dark: 0x0E1219)
-    public static let panel = Pair(light: 0xFFFFFF, dark: 0x15181E)
-    public static let elevated = Pair(light: 0xE8EDF3, dark: 0x1D2128)
+    public static let background = Pair(light: 0xFFFFFF, dark: 0x161618)
+    public static let backgroundAlt = Pair(light: 0xF5F5F7, dark: 0x1C1C1F)
+    public static let panel = Pair(light: 0xF5F5F7, dark: 0x222225)
+    public static let elevated = Pair(light: 0xEBEBEF, dark: 0x2C2C30)
     /// Also used as a fill, so it has to work as text *and* as a background.
     public static let accent = Pair(light: 0x0A5FB8, dark: 0x5CC7FA)
+    /// Prominent button fill; the system draws a white label on it.
+    public static let accentFill = Pair(light: 0x0A5FB8, dark: 0x0A6CD6)
     public static let danger = Pair(light: 0xB3261E, dark: 0xFF8A80)
     public static let warning = Pair(light: 0x8A5300, dark: 0xFFB74D)
     public static let warm = Pair(light: 0x8A5100, dark: 0xFAB840)
-    public static let text = Pair(light: 0x111820, dark: 0xEDF2FA)
-    public static let secondary = Pair(light: 0x5C6674, dark: 0x94A0B0)
+    public static let text = Pair(light: 0x1D1D1F, dark: 0xF5F5F7)
+    public static let secondary = Pair(light: 0x5F6066, dark: 0xA6A6AE)
 
     // MARK: - WCAG 2.x maths
 

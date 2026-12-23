@@ -22,55 +22,39 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
     }
 }
 
-/// Browsing shell: a collapsible macOS sidebar shared by Home, Library, Files
-/// and every source browser. The player deliberately bypasses this shell.
+/// One row of the sidebar: a page of the app or a connected source.
+private enum SidebarItem: Hashable {
+    case page(SidebarDestination)
+    case webdav(String)
+    case jellyfin(String)
+    case plex(String)
+}
+
+/// Browsing shell: the system split view with a source-list sidebar and a
+/// unified toolbar. The player deliberately bypasses this shell.
 struct MainShellView<Content: View>: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var collapsed = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        HStack(spacing: 0) {
-            if !collapsed {
-                sidebar
-                    .frame(width: 220)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
-                Divider().overlay(Theme.stroke)
-            }
+        NavigationSplitView {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 300)
+        } detail: {
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(alignment: .topLeading) {
-                    if collapsed {
-                        Button { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { collapsed = false } } label: {
-                            Image(systemName: "sidebar.left")
-                                .font(.system(size: 13, weight: .semibold))
-                                .frame(width: 32, height: 32)
-                                .background(Theme.panel, in: Circle())
-                                .overlay(Circle().stroke(Theme.stroke, lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        .padding(12)
-                        .help("展开侧边栏")
-                        .accessibilityLabel("展开侧边栏")
-                    }
-                }
+                .overlay(alignment: .bottom) { toast }
         }
-        .background(Theme.background.ignoresSafeArea())
-        .overlay(alignment: .top) {
-            if let message = model.statusMessage, !message.isEmpty {
-                StatusToast(
-                    message: message,
-                    offersRetry: model.statusOffersCredentialRetry,
-                    onRetry: { model.retryCredentialAccess() },
-                    onClose: { model.dismissStatus() }
-                )
-                .padding(.horizontal, 24)
-                .padding(.top, 14)
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
+        .searchable(text: $model.librarySearch, placement: .sidebar, prompt: "搜索媒体库")
+        .onSubmit(of: .search) { showSearchResults() }
+        .onChange(of: model.librarySearch) { _, query in
+            // Results appear while typing on the home page. Other pages keep
+            // their place until Return, so a stray key cannot leave a folder.
+            guard !query.isEmpty, model.route == .home, model.sidebarDestination == .home else { return }
+            showSearchResults()
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: model.statusMessage)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.statusMessage)
         .sheet(isPresented: $model.showAddSource) {
             AddSourceSheet().environmentObject(model)
         }
@@ -85,109 +69,119 @@ struct MainShellView<Content: View>: View {
         }
     }
 
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(LinearGradient(colors: [Theme.accent, Color(red: 0.45, green: 0.42, blue: 0.95)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Theme.background)
-                }
-                .frame(width: 32, height: 32)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("OpenFuse").font(.system(size: 16, weight: .semibold))
-                    Text("Mac").font(.system(size: 11)).foregroundStyle(Theme.secondary)
-                }
-                Spacer()
-                Button { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { collapsed = true } } label: {
-                    Image(systemName: "sidebar.left")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Theme.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("收起侧边栏")
-                .accessibilityLabel("收起侧边栏")
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 20)
-            .padding(.bottom, 14)
+    private func showSearchResults() {
+        model.sidebarDestination = .library
+        model.route = .home
+    }
 
-            HStack(spacing: 7) {
-                Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.secondary)
-                TextField("搜索媒体库", text: $model.librarySearch)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12))
-                    .onSubmit {
-                        model.sidebarDestination = .library
-                        model.route = .home
-                    }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(Theme.elevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .padding(.horizontal, 12)
-            .padding(.bottom, 14)
-            Text("搜索范围：已扫描的媒体库")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.secondary)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 12)
+    @ViewBuilder
+    private var toast: some View {
+        if let message = model.statusMessage, !message.isEmpty {
+            StatusToast(
+                message: message,
+                offersRetry: model.statusOffersCredentialRetry,
+                onRetry: { model.retryCredentialAccess() },
+                onClose: { model.dismissStatus() }
+            )
+            .padding(.horizontal, 24)
+            .padding(.bottom, 42)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
 
-            ForEach(SidebarDestination.allCases) { destination in
-                Button {
+    // MARK: - Sidebar
+
+    private var selection: Binding<SidebarItem?> {
+        Binding(
+            get: {
+                switch model.route {
+                case .browser(let source): return .webdav(source.id)
+                case .jellyfinBrowser(let source): return .jellyfin(source.id)
+                case .plexBrowser(let source): return .plex(source.id)
+                default: return .page(model.sidebarDestination)
+                }
+            },
+            set: { item in
+                switch item {
+                case .page(let destination):
                     model.sidebarDestination = destination
                     model.route = .home
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: destination.icon)
-                            .font(.system(size: 13, weight: .medium))
-                            .frame(width: 18)
-                        Text(destination.title).font(.system(size: 13, weight: .medium))
-                        Spacer()
+                case .webdav(let id):
+                    if let source = model.sources.first(where: { $0.id == id }) { model.browse(source) }
+                case .jellyfin(let id):
+                    if let source = model.jellyfinSources.first(where: { $0.id == id }) { model.browseJellyfin(source) }
+                case .plex(let id):
+                    if let source = model.plexSources.first(where: { $0.id == id }) { model.browsePlex(source) }
+                case nil:
+                    break
+                }
+            }
+        )
+    }
+
+    private var sidebar: some View {
+        List(selection: selection) {
+            Section {
+                ForEach(SidebarDestination.allCases) { destination in
+                    Label(destination.title, systemImage: destination.icon)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        // Clicking the row that is already selected does not
+                        // write the selection; from a work page it has to
+                        // return to the list.
+                        .simultaneousGesture(TapGesture().onEnded {
+                            guard case .library = model.route else { return }
+                            selection.wrappedValue = .page(destination)
+                        })
+                        .tag(SidebarItem.page(destination))
+                }
+            }
+            if !model.sources.isEmpty || !model.jellyfinSources.isEmpty || !model.plexSources.isEmpty {
+                Section("来源") {
+                    ForEach(model.sources) { source in
+                        Label(source.name, systemImage: "externaldrive.connected.to.line.below")
+                            .help(source.baseURL.absoluteString)
+                            .tag(SidebarItem.webdav(source.id))
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(
-                        model.sidebarDestination == destination && model.route == .home
-                            ? Theme.accent.opacity(0.15) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    )
-                    .foregroundStyle(model.sidebarDestination == destination ? Theme.accent : Theme.text)
-                    .contentShape(Rectangle())
+                    ForEach(model.jellyfinSources) { source in
+                        Label(source.name, systemImage: "play.tv")
+                            .help(source.baseURL.absoluteString)
+                            .tag(SidebarItem.jellyfin(source.id))
+                    }
+                    ForEach(model.plexSources) { source in
+                        Label(source.name, systemImage: "play.rectangle.on.rectangle")
+                            .help(source.baseURL.absoluteString)
+                            .tag(SidebarItem.plex(source.id))
+                    }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack {
+                AddSourceMenu {
+                    Label("添加来源", systemImage: "plus")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(Theme.secondary)
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                }
+                .fixedSize()
+                Spacer()
+                Button { model.showSettings = true } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Theme.secondary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.horizontal, 10)
+                .help("设置（⌘,）")
+                .accessibilityLabel("设置")
             }
-
-            Spacer()
-
-            AddSourceMenu {
-                Label("添加来源", systemImage: "plus.circle")
-                    .font(.system(size: 12, weight: .medium))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-            }
-            .foregroundStyle(Theme.secondary)
-            .padding(.horizontal, 10)
-            .padding(.bottom, 4)
-
-            Button { model.showSettings = true } label: {
-                Label("设置", systemImage: "gearshape")
-                    .font(.system(size: 12, weight: .medium))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.secondary)
-            .padding(.horizontal, 10)
-            .padding(.bottom, 16)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
         }
-        .background(Theme.panel.opacity(0.6))
     }
 }
 
@@ -225,8 +219,6 @@ struct AddSourceMenu<MenuLabel: View>: View {
 /// WebDAV password, a Keychain prompt that was denied. The Keychain case carries
 /// a 重试 button because the system dialog only appears while the app asks again.
 ///
-/// Nothing here is version-gated: it is plain SwiftUI (no presentation modifiers,
-/// no material) so macOS 14, 15 and 26 all render the same bar.
 struct StatusToast: View {
     let message: String
     var offersRetry = false
@@ -239,42 +231,36 @@ struct StatusToast: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "exclamationmark.bubble.fill")
-                .font(.system(size: 12, weight: .semibold))
+            Image(systemName: "info.circle.fill")
                 .foregroundStyle(Theme.accent)
+                .accessibilityHidden(true)
             Text(message)
-                .font(.system(size: 12))
                 .foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
             if offersRetry {
                 Button("重试") { onRetry() }
-                    .font(.system(size: 11.5, weight: .semibold))
                     .buttonStyle(.plain)
+                    .fontWeight(.semibold)
                     .foregroundStyle(Theme.accent)
                     .help("重新请求 Keychain 授权并再次打开")
             }
-            Button {
-                onClose()
-            } label: {
+            Button(action: onClose) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(Theme.secondary)
-                    .frame(width: 16, height: 16)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("关闭提示")
             .accessibilityLabel("关闭提示")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(maxWidth: 680, alignment: .leading)
-        .background(Theme.elevated, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(Theme.stroke, lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
+        .font(.callout)
+        .padding(.leading, 16)
+        .padding(.trailing, 10)
+        .padding(.vertical, 8)
+        .floatingSurface(cornerRadius: 20)
+        .frame(maxWidth: 620)
         .task(id: message) {
             // A new message restarts the timer. Dismissal goes through the model
             // so every entry point (auto, manual, retry) stays in sync.

@@ -10,45 +10,30 @@ struct PlexBrowserView: View {
     @State private var isLoading = false
     @State private var errorText: String?
 
-    private let columns = [GridItem(.adaptive(minimum: 190, maximum: 260), spacing: 18)]
+    private let columns = [GridItem(.adaptive(minimum: 210, maximum: 260), spacing: Metrics.posterSpacing, alignment: .top)]
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    HStack(alignment: .firstTextBaseline) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(source.name)
-                                .font(.system(size: 28, weight: .bold))
-                                .foregroundStyle(Theme.text)
-                            Text("Plex Direct · \(source.baseURL.absoluteString)")
-                                .font(.system(size: 11.5, design: .monospaced))
-                                .foregroundStyle(Theme.secondary)
+            PlexPage(loading: isLoading, errorText: errorText) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
+                    ForEach(sections) { section in
+                        NavigationLink(value: section) {
+                            PlexSectionCard(section: section)
                         }
-                        Spacer()
-                        Button("关闭") { model.route = .home }
-                            .buttonStyle(.bordered)
-                    }
-                    if let errorText {
-                        Text(errorText)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.warning)
-                    }
-                    if isLoading {
-                        ProgressView().tint(Theme.accent)
-                    }
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 22) {
-                        ForEach(sections) { section in
-                            NavigationLink(value: section) {
-                                PlexSectionCard(section: section)
-                            }
-                            .buttonStyle(.plain)
-                        }
+                        .buttonStyle(.plain)
+                        .cardHover(name: section.title)
                     }
                 }
-                .padding(34)
             }
-            .background(Theme.background)
+            .navigationTitle(source.name)
+            .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    Button { model.route = .home } label: {
+                        Label("关闭来源", systemImage: "chevron.left")
+                    }
+                    .help("关闭来源")
+                }
+            }
             .navigationDestination(for: PlexSection.self) { section in
                 PlexSectionView(source: source, section: section)
                     .environmentObject(model)
@@ -93,25 +78,52 @@ private struct PlexSectionCard: View {
     let section: PlexSection
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Theme.panel)
-                .frame(height: 118)
-                .overlay {
-                    Image(systemName: section.type == "movie" ? "film.stack" : "tv")
-                        .font(.system(size: 34, weight: .medium))
-                        .foregroundStyle(Theme.accent)
+        VStack(alignment: .leading, spacing: 8) {
+            ArtworkBox(aspect: 16 / 9) {
+                ArtworkPlaceholder(systemImage: section.type == "movie" ? "film.stack" : "tv")
+            }
+            PlexCaption(title: section.title, detail: section.type == "movie" ? "电影库" : "电视剧库")
+        }
+    }
+}
+
+private struct PlexCaption: View {
+    let title: String
+    let detail: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.headline).foregroundStyle(Theme.text)
+            Text(detail).font(.callout).foregroundStyle(Theme.secondary)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 2)
+        .help(title)
+    }
+}
+
+/// Scrolling page with the shared inset, loading and error states.
+private struct PlexPage<Content: View>: View {
+    let loading: Bool
+    let errorText: String?
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                if let errorText {
+                    Label(errorText, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Theme.warning)
                 }
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Theme.stroke, lineWidth: 1)
-                )
-            Text(section.title)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.text)
-            Text(section.type == "movie" ? "电影库" : "电视剧库")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.secondary)
+                content()
+                if loading {
+                    ProgressView().frame(maxWidth: .infinity)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Metrics.pageInset)
+            .padding(.top, 14)
+            .padding(.bottom, 28)
         }
     }
 }
@@ -125,43 +137,25 @@ private struct PlexSectionView: View {
     @State private var loading = true
     @State private var errorText: String?
 
-    private let columns = [GridItem(.adaptive(minimum: 150, maximum: 210), spacing: 18, alignment: .top)]
+    private let columns = [GridItem(.adaptive(minimum: Metrics.posterMinimum, maximum: Metrics.posterMaximum), spacing: Metrics.posterSpacing, alignment: .top)]
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text(section.title)
-                    .font(.system(size: 26, weight: .bold))
-                    .foregroundStyle(Theme.text)
-                if let errorText { Text(errorText).foregroundStyle(Theme.warning) }
-                if loading { ProgressView().tint(Theme.accent) }
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
-                    ForEach(items) { item in
-                        NavigationLink(value: item) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                PlexThumb(source: source, item: item)
-                                    .frame(height: 230)
-                                Text(item.title)
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(Theme.text)
-                                    // Two lines always reserved; the optional
-                                    // year line below stays on the same baseline
-                                    // for every card in the row.
-                                    .lineLimit(2, reservesSpace: true)
-                                    .multilineTextAlignment(.leading)
-                                if let year = item.year {
-                                    Text(String(year)).font(.system(size: 11)).foregroundStyle(Theme.secondary)
-                                }
-                            }
+        PlexPage(loading: loading, errorText: errorText) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
+                ForEach(items) { item in
+                    NavigationLink(value: item) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            PlexThumb(source: source, item: item)
+                            PlexCaption(title: item.title, detail: item.year.map(String.init) ?? " ")
                         }
-                        .buttonStyle(.plain)
-                        .cardHover(name: item.title)
                     }
+                    .buttonStyle(.plain)
+                    .cardHover(name: item.title)
                 }
             }
-            .padding(30)
         }
-        .background(Theme.background)
+        .navigationTitle(section.title)
+        .navigationSubtitle(source.name)
         .task { await load() }
     }
 
@@ -186,128 +180,119 @@ private struct PlexMetadataView: View {
     @State private var loading = true
     @State private var errorText: String?
 
-    private let columns = [GridItem(.adaptive(minimum: 150, maximum: 210), spacing: 18, alignment: .top)]
+    private let columns = [GridItem(.adaptive(minimum: Metrics.posterMinimum, maximum: Metrics.posterMaximum), spacing: Metrics.posterSpacing, alignment: .top)]
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .top, spacing: 22) {
-                    PlexThumb(source: source, item: metadata)
-                        .frame(width: 170, height: 250)
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(metadata.title)
-                            .font(.system(size: 28, weight: .bold))
-                            .foregroundStyle(Theme.text)
-                        if let year = metadata.year {
-                            Text(String(year)).font(.system(size: 13)).foregroundStyle(Theme.secondary)
-                        }
-                        if let summary = metadata.summary, !summary.isEmpty {
-                            ExpandableOverview(
-                                text: summary,
-                                collapsedLines: 5,
-                                fontSize: 12.5,
-                                resetID: metadata.ratingKey
-                            )
-                        }
-                        if isPlayable {
-                            Button {
-                                Task { await model.openPlexMetadata(metadata, source: source) }
-                            } label: {
-                                Label("播放", systemImage: "play.fill")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 8)
-                                    .background(Theme.accent, in: Capsule())
-                                    .foregroundStyle(Theme.background)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                if let media = metadata.media, !media.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("版本与音轨")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(Theme.text)
-                        ForEach(media.indices, id: \.self) { index in
-                            let item = media[index]
-                            HStack(spacing: 12) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(versionTitle(item, index: index))
-                                        .font(.system(size: 12.5, weight: .semibold))
-                                        .foregroundStyle(Theme.text)
-                                    let audio = audioStreams(item)
-                                    if !audio.isEmpty {
-                                        Text(audio.map { stream in
-                                            let name = stream.displayTitle ?? stream.codec ?? "音频"
-                                            let channels = stream.channels.map { " · \($0)ch" } ?? ""
-                                            return name + channels
-                                        }.joined(separator: " / "))
-                                            .font(.system(size: 11))
-                                            .foregroundStyle(Theme.secondary)
-                                    }
-                                }
-                                Spacer()
-                                Button("播放此版本") {
-                                    Task { await model.openPlexMedia(metadata, source: source, mediaIndex: index) }
-                                }
-                                .buttonStyle(.bordered)
-                            }
-                            .padding(10)
-                            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 8))
-                        }
-                    }
-                }
-                if let errorText { Text(errorText).foregroundStyle(Theme.warning) }
-                if loading { ProgressView().tint(Theme.accent) }
-                if !children.isEmpty {
-                    Text(metadata.type == "show" ? "季" : "集")
-                        .font(.system(size: 20, weight: .semibold))
+        PlexPage(loading: loading, errorText: errorText) {
+            HStack(alignment: .bottom, spacing: 30) {
+                PlexThumb(source: source, item: metadata, cornerRadius: 14)
+                    .frame(width: 210)
+                    .shadow(color: .black.opacity(0.28), radius: 22, y: 12)
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(metadata.title)
+                        .font(.system(size: 34, weight: .bold))
                         .foregroundStyle(Theme.text)
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
+                        .lineLimit(3)
+                        .minimumScaleFactor(0.7)
+                        .textSelection(.enabled)
+                    MetaLine(parts: [metadata.episodeLabel ?? "", metadata.year.map(String.init) ?? ""])
+                    if isPlayable {
+                        Button {
+                            Task { await model.openPlexMetadata(metadata, source: source) }
+                        } label: {
+                            Label("播放", systemImage: "play.fill")
+                                .font(.headline)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 2)
+                        }
+                        .primaryActionStyle()
+                        .controlSize(.large)
+                    }
+                    if let summary = metadata.summary, !summary.isEmpty {
+                        ExpandableOverview(
+                            text: summary,
+                            collapsedLines: 4,
+                            fontSize: 13,
+                            lineSpacing: 3,
+                            resetID: metadata.ratingKey
+                        )
+                    }
+                }
+                .frame(maxWidth: 680, alignment: .leading)
+                Spacer(minLength: 0)
+            }
+            if let media = metadata.media, !media.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionHeader(title: "版本与音轨")
+                    ForEach(media.indices, id: \.self) { index in
+                        versionRow(media[index], index: index)
+                    }
+                }
+            }
+            if !children.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    SectionHeader(title: metadata.type == "show" ? "季" : "集", detail: "\(children.count)")
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
                         ForEach(children) { child in
-                            NavigationLink(value: child) {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    if child.type == "episode" {
-                                        RoundedRectangle(cornerRadius: 8)
-                                            .fill(Theme.panel)
-                                            .frame(height: 98)
-                                            .overlay {
-                                                VStack(spacing: 4) {
-                                                    Text(child.episodeLabel ?? "集")
-                                                        .font(.system(size: 18, weight: .bold, design: .monospaced))
-                                                    Text(child.title)
-                                                        .font(.system(size: 11))
-                                                        .lineLimit(2)
-                                                }
-                                                .foregroundStyle(Theme.text)
-                                                .multilineTextAlignment(.center)
-                                                .padding(6)
-                                            }
-                                    } else {
-                                        PlexThumb(source: source, item: child)
-                                            .frame(height: 220)
-                                    }
-                                    Text(child.episodeLabel ?? "集")
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(Theme.accent)
-                                    Text(child.title)
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(Theme.text)
-                                        .lineLimit(2, reservesSpace: true)
-                                        .multilineTextAlignment(.leading)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .cardHover(name: child.title)
+                            NavigationLink(value: child) { childCard(child) }
+                                .buttonStyle(.plain)
+                                .cardHover(name: child.title)
                         }
                     }
                 }
             }
-            .padding(30)
         }
-        .background(Theme.background)
+        .background {
+            AmbientBackdrop(url: model.plexPosterURL(sourceID: source.id, itemID: metadata.ratingKey))
+        }
+        .navigationTitle(metadata.title)
         .task { await load() }
+    }
+
+    private func versionRow(_ media: PlexMedia, index: Int) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(versionTitle(media, index: index))
+                    .font(.headline)
+                    .foregroundStyle(Theme.text)
+                let audio = audioStreams(media)
+                if !audio.isEmpty {
+                    Text(audio.map { stream in
+                        let name = stream.displayTitle ?? stream.codec ?? "音频"
+                        let channels = stream.channels.map { " · \($0)ch" } ?? ""
+                        return name + channels
+                    }.joined(separator: " / "))
+                        .font(.callout)
+                        .foregroundStyle(Theme.secondary)
+                }
+            }
+            Spacer()
+            Button("播放此版本") {
+                Task { await model.openPlexMedia(metadata, source: source, mediaIndex: index) }
+            }
+            .secondaryActionStyle()
+        }
+        .padding(14)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .artworkEdge(cornerRadius: 14)
+    }
+
+    private func childCard(_ child: PlexMetadata) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if child.type == "episode" {
+                ArtworkBox(aspect: 16 / 9) {
+                    ZStack {
+                        Theme.elevated
+                        Text(child.index.map(String.init) ?? "集")
+                            .font(.system(size: 34, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Theme.secondary)
+                    }
+                }
+            } else {
+                PlexThumb(source: source, item: child)
+            }
+            PlexCaption(title: child.title, detail: child.episodeLabel ?? " ")
+        }
     }
 
     private var isPlayable: Bool {
@@ -354,27 +339,14 @@ private struct PlexThumb: View {
     @EnvironmentObject private var model: AppModel
     let source: PlexSource
     let item: PlexMetadata
+    var cornerRadius: CGFloat = Metrics.cardRadius
 
     var body: some View {
-        Group {
-            if let url = model.plexPosterURL(sourceID: source.id, itemID: item.ratingKey) {
-                RemoteImage(url: url, maxPixelSize: 512) { placeholder }
-            } else {
-                placeholder
+        ArtworkBox(aspect: 2 / 3, cornerRadius: cornerRadius) {
+            RemoteImage(url: model.plexPosterURL(sourceID: source.id, itemID: item.ratingKey), maxPixelSize: 512) {
+                ArtworkPlaceholder(systemImage: "film")
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipped()
-        .background(Theme.panel)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
-    }
-
-    private var placeholder: some View {
-        Image(systemName: "play.rectangle.on.rectangle")
-            .font(.system(size: 26))
-            .foregroundStyle(Theme.secondary)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

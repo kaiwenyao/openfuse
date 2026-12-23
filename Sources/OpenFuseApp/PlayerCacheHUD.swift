@@ -28,32 +28,28 @@ struct PlayerCacheHUD: View {
     var body: some View {
         Group {
             if visible {
-                VStack(spacing: 8) {
+                VStack(spacing: 10) {
                     ProgressView()
-                        .controlSize(.small)
+                        .controlSize(.regular)
                         .tint(.white)
                     Text(title)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.headline)
                         .foregroundStyle(.white)
                     if let detail {
                         Text(detail)
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.78))
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.85))
                     }
                     if player.isNetworkStalled {
                         Text("点按或按空格重试")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.white.opacity(0.78))
+                            .font(.callout)
+                            .foregroundStyle(.white.opacity(0.85))
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.vertical, 16)
-                .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(.white.opacity(0.14), lineWidth: 1)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.horizontal, 26)
+                .padding(.vertical, 20)
+                .floatingSurface(cornerRadius: 22, overVideo: true)
+                .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 // The stalled panel used to say "重试播放" while being inert, so
                 // the promised retry could only happen if the user guessed that
                 // play/space retries. Only that state accepts clicks.

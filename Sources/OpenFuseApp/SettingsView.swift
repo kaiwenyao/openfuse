@@ -38,20 +38,25 @@ struct SettingsView: View {
         return "当前：\(MetadataLanguage.displayName(for: metadataLanguage))"
     }
 
+    private func caption(_ text: String) -> some View {
+        Text(text)
+            .font(.callout)
+            .foregroundStyle(Theme.secondary)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(spacing: 0) {
             HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("设置")
-                        .font(.system(size: 20, weight: .semibold))
-                    Text("外观与资料语言即时生效；媒体资料由公共服务或服务器提供，无需配置密钥。")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Theme.secondary)
-                }
+                Text("设置")
+                    .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("关闭") { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
+            .padding(.horizontal, 24)
+            .padding(.top, 20)
+            .padding(.bottom, 4)
 
             Form {
                 Section("外观") {
@@ -61,9 +66,7 @@ struct SettingsView: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                    Text("默认跟随系统；也可以固定为明亮或深色。播放器始终使用深色背景。")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.secondary)
+                    caption("播放器始终使用深色背景。")
                 }
                 Section("影视资料") {
                     Picker("资料语言", selection: $metadataLanguage) {
@@ -72,12 +75,7 @@ struct SettingsView: View {
                             Text(MetadataLanguage.displayName(for: id)).tag(id)
                         }
                     }
-                    Text(metadataLanguageStatus)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.secondary)
-                    Text("决定简介、标题和集名的语种。切换后已打开的目录会按新语言重新获取资料。")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.secondary)
+                    caption(metadataLanguageStatus + "\n决定简介、标题和集名的语种。切换后已打开的目录会按新语言重新获取资料。")
                 }
                 Section("来源") {
                     // The one place users expect to find connections instead of
@@ -86,10 +84,8 @@ struct SettingsView: View {
                     sourceRows
                 }
                 Section("关于") {
-                    Text("OpenFuse \(appVersion)")
-                    Text("播放引擎 libmpv 随安装包附带，无需 Homebrew")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.secondary)
+                    LabeledContent("版本", value: appVersion)
+                    LabeledContent("播放引擎", value: "libmpv（随安装包附带）")
                     if let releases = URL(string: "https://github.com/kaiwenyao/openfuse/releases") {
                         Link("GitHub Releases", destination: releases)
                     }
@@ -99,10 +95,9 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
         }
-        .padding(22)
-        .frame(width: 560)
-        .background(Theme.background)
+        .frame(width: 600, height: 620)
         .sheet(item: $switchTarget) { source in
             JellyfinUserSwitchSheet(source: source)
                 .environmentObject(model)
@@ -146,52 +141,49 @@ private struct JellyfinUserSwitchSheet: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("切换 Jellyfin 用户")
-                .font(.system(size: 17, weight: .semibold))
-            Text("\(source.name) · \(source.baseURL.absoluteString)")
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(Theme.secondary)
-            TextField("用户名", text: $username)
-            SecureField("密码", text: $password)
-            if let errorMessage {
-                Text(errorMessage)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(Theme.danger)
-                    .fixedSize(horizontal: false, vertical: true)
+        SheetScaffold(
+            title: "切换 Jellyfin 用户",
+            subtitle: "\(source.name) · \(source.baseURL.absoluteString)",
+            systemImage: "person.crop.circle",
+            width: 460
+        ) {
+            Form {
+                TextField("用户名", text: $username)
+                SecureField("密码", text: $password)
             }
-            if busy { ProgressView().controlSize(.small) }
-            HStack {
-                Spacer()
-                Button("取消") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("切换并重新扫描") {
-                    busy = true
-                    errorMessage = nil
-                    Task {
-                        let switched = await model.switchJellyfinUser(
-                            source,
-                            username: username.trimmingCharacters(in: .whitespacesAndNewlines),
-                            password: password
-                        )
-                        busy = false
-                        // Stay open on failure so the password can be retyped.
-                        // This used to dismiss unconditionally and leave the
-                        // reason in a toast that expired after 6 s.
-                        if switched != nil {
-                            dismiss()
-                        } else {
-                            errorMessage = model.statusMessage ?? "切换失败，请检查用户名与密码"
-                        }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .scrollDisabled(true)
+            .fixedSize(horizontal: false, vertical: true)
+            CredentialForm.ErrorLine(message: errorMessage)
+                .padding(.horizontal, 24)
+        } footer: {
+            Spacer()
+            Button("取消") { dismiss() }
+                .keyboardShortcut(.cancelAction)
+            Button("切换并重新扫描") {
+                busy = true
+                errorMessage = nil
+                Task {
+                    let switched = await model.switchJellyfinUser(
+                        source,
+                        username: username.trimmingCharacters(in: .whitespacesAndNewlines),
+                        password: password
+                    )
+                    busy = false
+                    // Stay open on failure so the password can be retyped.
+                    // This used to dismiss unconditionally and leave the
+                    // reason in a toast that expired after 6 s.
+                    if switched != nil {
+                        dismiss()
+                    } else {
+                        errorMessage = model.statusMessage ?? "切换失败，请检查用户名与密码"
                     }
                 }
-                .keyboardShortcut(.defaultAction)
-                .disabled(busy || username.isEmpty)
             }
+            .keyboardShortcut(.defaultAction)
+            .disabled(busy || username.isEmpty)
         }
-        .padding(22)
-        .frame(width: 420)
-        .background(Theme.background)
         .onAppear { username = source.username }
         .onChange(of: errorMessage) { _, value in
             if let value { AccessibilityAnnouncer.announce(value, priority: .critical) }
@@ -207,7 +199,7 @@ private extension SettingsView {
         if model.sources.isEmpty && model.jellyfinSources.isEmpty
             && model.plexSources.isEmpty && model.smbSources.isEmpty {
             Text("还没有添加任何来源。")
-                .font(Theme.Font.caption)
+                .font(.callout)
                 .foregroundStyle(Theme.secondary)
         }
         ForEach(model.sources) { source in
@@ -259,7 +251,7 @@ private extension SettingsView {
             VStack(alignment: .leading, spacing: 2) {
                 Text(name)
                 Text(detail)
-                    .font(Theme.Font.monoCaption)
+                    .font(.callout)
                     .foregroundStyle(Theme.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -311,36 +303,39 @@ private struct PlexTokenSheet: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("更新 \(source.name) 的 token")
-                .font(.system(size: 17, weight: .semibold))
-            Text(source.baseURL.absoluteString)
-                .font(Theme.Font.monoCaption)
-                .foregroundStyle(Theme.secondary)
-            SecureField("X-Plex-Token", text: $token)
-            CredentialForm.ErrorLine(message: errorMessage)
-            HStack {
-                Spacer()
-                Button("取消") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button {
-                    busy = true
-                    errorMessage = nil
-                    Task {
-                        let ok = await model.updatePlexToken(source, token: token)
-                        busy = false
-                        if ok { dismiss() } else { errorMessage = model.statusMessage ?? "token 无效" }
-                    }
-                } label: {
-                    CredentialForm.SubmitLabel(title: "验证并保存", busy: busy)
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(busy || token.isEmpty)
+        SheetScaffold(
+            title: "更新 \(source.name) 的 token",
+            subtitle: "\(source.baseURL.absoluteString)",
+            systemImage: "key.fill",
+            width: 460
+        ) {
+            Form {
+                SecureField("X-Plex-Token", text: $token)
             }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .scrollDisabled(true)
+            .fixedSize(horizontal: false, vertical: true)
+            CredentialForm.ErrorLine(message: errorMessage)
+                .padding(.horizontal, 24)
+        } footer: {
+            Spacer()
+            Button("取消") { dismiss() }
+                .keyboardShortcut(.cancelAction)
+            Button {
+                busy = true
+                errorMessage = nil
+                Task {
+                    let ok = await model.updatePlexToken(source, token: token)
+                    busy = false
+                    if ok { dismiss() } else { errorMessage = model.statusMessage ?? "token 无效" }
+                }
+            } label: {
+                CredentialForm.SubmitLabel(title: "验证并保存", busy: busy)
+            }
+            .keyboardShortcut(.defaultAction)
+            .disabled(busy || token.isEmpty)
         }
-        .padding(22)
-        .frame(width: 440)
-        .background(Theme.background)
     }
 }
 
@@ -355,35 +350,38 @@ private struct SMBPasswordSheet: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("更新 \(source.name) 的密码")
-                .font(.system(size: 17, weight: .semibold))
-            Text("smb://\(source.server):\(source.port)/\(source.share) · \(source.username)")
-                .font(Theme.Font.monoCaption)
-                .foregroundStyle(Theme.secondary)
-            SecureField("密码", text: $password)
-            CredentialForm.ErrorLine(message: errorMessage)
-            HStack {
-                Spacer()
-                Button("取消") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button {
-                    busy = true
-                    errorMessage = nil
-                    Task {
-                        let ok = await model.updateSMBPassword(source, password: password)
-                        busy = false
-                        if ok { dismiss() } else { errorMessage = model.statusMessage ?? "密码无效" }
-                    }
-                } label: {
-                    CredentialForm.SubmitLabel(title: "验证并保存", busy: busy)
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(busy || password.isEmpty)
+        SheetScaffold(
+            title: "更新 \(source.name) 的密码",
+            subtitle: "smb://\(source.server):\(source.port)/\(source.share) · \(source.username)",
+            systemImage: "key.fill",
+            width: 480
+        ) {
+            Form {
+                SecureField("密码", text: $password)
             }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .scrollDisabled(true)
+            .fixedSize(horizontal: false, vertical: true)
+            CredentialForm.ErrorLine(message: errorMessage)
+                .padding(.horizontal, 24)
+        } footer: {
+            Spacer()
+            Button("取消") { dismiss() }
+                .keyboardShortcut(.cancelAction)
+            Button {
+                busy = true
+                errorMessage = nil
+                Task {
+                    let ok = await model.updateSMBPassword(source, password: password)
+                    busy = false
+                    if ok { dismiss() } else { errorMessage = model.statusMessage ?? "密码无效" }
+                }
+            } label: {
+                CredentialForm.SubmitLabel(title: "验证并保存", busy: busy)
+            }
+            .keyboardShortcut(.defaultAction)
+            .disabled(busy || password.isEmpty)
         }
-        .padding(22)
-        .frame(width: 460)
-        .background(Theme.background)
     }
 }

@@ -7,39 +7,56 @@ struct LibraryPoster: View {
     let work: LibraryWork
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color(hue: hue, saturation: 0.4, brightness: 0.35),
-                            Color(hue: hue + 0.08, saturation: 0.5, brightness: 0.16),
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-            if let parsed = PosterRef.parse(work.poster), let url = posterURL(parsed) {
-                // The box is a fixed 280pt tall (560px at 2x) while the column
-                // is only 160–200pt wide, so the height has to drive the bucket.
-                RemoteImage(url: url, maxPixelSize: ImageLoadPolicy.maxPixelSize(pointSize: 280)) { placeholder }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-            } else {
-                placeholder
-            }
+        if let url = model.posterURL(for: work) {
+            // Up to 200pt wide and 300pt tall (600px at 2x); the height drives
+            // the bucket.
+            RemoteImage(url: url, maxPixelSize: ImageLoadPolicy.maxPixelSize(pointSize: 300)) { placeholder }
+        } else {
+            placeholder
         }
-        .clipped()
     }
 
+    private var placeholder: some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(hue: hue, saturation: 0.4, brightness: 0.38),
+                    Color(hue: hue + 0.08, saturation: 0.5, brightness: 0.18),
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            VStack(spacing: 10) {
+                Image(systemName: work.kind == .movie ? "film" : "tv")
+                    .font(.system(size: 28, weight: .light))
+                    .foregroundStyle(.white.opacity(0.7))
+                Text(work.title)
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .lineLimit(3)
+            }
+        }
+    }
+
+    /// Stable across launches, unlike `hashValue`, so a work without a poster
+    /// keeps its colour.
+    private var hue: Double {
+        Double(work.title.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 360 }) / 360
+    }
+}
+
+extension AppModel {
     /// Every poster kind resolves to one URL; the loader handles WebDAV auth,
-    /// local files and caching, so the four branches collapse into one view.
-    private func posterURL(_ parsed: (kind: String, value: String, extra: String?)) -> URL? {
+    /// local files and caching.
+    func posterURL(for work: LibraryWork) -> URL? {
+        guard let parsed = PosterRef.parse(work.poster) else { return nil }
         switch parsed.kind {
         case "jellyfin":
-            return model.jellyfinPosterURL(sourceID: work.sourceID, itemID: parsed.value, tag: parsed.extra)
+            return jellyfinPosterURL(sourceID: work.sourceID, itemID: parsed.value, tag: parsed.extra)
         case "plex":
-            return model.plexPosterURL(sourceID: work.sourceID, itemID: parsed.value)
+            return plexPosterURL(sourceID: work.sourceID, itemID: parsed.value)
         case "file":
             return URL(fileURLWithPath: parsed.value)
         case "remote":
@@ -47,24 +64,6 @@ struct LibraryPoster: View {
         default:
             return nil
         }
-    }
-
-    private var placeholder: some View {
-        VStack(spacing: 8) {
-            Image(systemName: work.kind == .movie ? "film" : "tv")
-                .font(.system(size: 26, weight: .light))
-                .foregroundStyle(.white.opacity(0.55))
-            Text(work.title)
-                .font(.system(size: 12, weight: .semibold))
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.white.opacity(0.85))
-                .padding(.horizontal, 10)
-                .lineLimit(3)
-        }
-    }
-
-    private var hue: Double {
-        Double(abs(work.title.hashValue % 360)) / 360.0
     }
 }
 
@@ -79,33 +78,25 @@ struct LibraryCard: View {
             model.route = .library(work)
         } label: {
             VStack(alignment: .leading, spacing: 8) {
-                LibraryPoster(work: work)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 280)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(alignment: .topLeading) {
-                        Text(work.kind == .movie ? "电影" : "剧集")
-                            .font(.system(size: 9, weight: .bold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(.black.opacity(0.55), in: Capsule())
-                            .foregroundStyle(.white.opacity(0.9))
-                            .padding(8)
-                    }
-                Text(work.title)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                    // Reserve both lines so long titles never make a card
-                    // taller than the others in its row.
-                    .lineLimit(2, reservesSpace: true)
-                    .multilineTextAlignment(.leading)
-                Text(subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.secondary)
-                    .lineLimit(1)
+                ArtworkBox(aspect: 2 / 3) { LibraryPoster(work: work) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(work.title)
+                        .font(.headline)
+                        .foregroundStyle(Theme.text)
+                    Text(subtitle)
+                        .font(.callout)
+                        .foregroundStyle(Theme.secondary)
+                }
+                // One line each, so every card in a row has the same height;
+                // the full title is in the tooltip.
+                .lineLimit(1)
+                .padding(.horizontal, 2)
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(work.title)
+        .accessibilityLabel("\(work.title)，\(work.kind == .movie ? "电影" : "剧集")，\(subtitle)")
         .cardHover(name: work.title)
     }
 
@@ -139,6 +130,7 @@ struct LibraryDetailView: View {
     @State private var showEdit = false
     @State private var showMerge = false
     @State private var revealSpoiler = false
+    @State private var records: [String: PlaybackRecord] = [:]
 
     private var group: LibraryGroup? { model.group(for: work) }
     private var primary: LibraryWork {
@@ -171,72 +163,19 @@ struct LibraryDetailView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider().overlay(Theme.stroke)
-            ScrollView {
-                HStack(alignment: .top, spacing: 26) {
-                    LibraryPoster(work: primary)
-                        .frame(width: 210, height: 315)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(primary.title)
-                            .font(.system(size: 28, weight: .semibold))
-                            .foregroundStyle(Theme.text)
-                        HStack(spacing: 8) {
-                            if let year = primary.year { Text(String(year)) }
-                            Text(isMovie ? "电影" : "剧集")
-                            if let group, group.works.count > 1 {
-                                Text(group.sourceLabel)
-                            } else {
-                                Text(LibraryAggregation.sourceLabel(primary.sourceKind))
-                            }
-                        }
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Theme.secondary)
-
-                        if hideSpoilers {
-                            HStack(spacing: 8) {
-                                Text("简介已隐藏（防剧透）")
-                                    .font(.system(size: 12.5))
-                                    .foregroundStyle(Theme.secondary)
-                                Button("显示") { revealSpoiler = true }
-                                    .buttonStyle(.plain)
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                    .foregroundStyle(Theme.accent)
-                            }
-                        } else if let overview = primary.overview, !overview.isEmpty {
-                            ExpandableOverview(
-                                text: overview,
-                                collapsedLines: 6,
-                                fontSize: 12.5,
-                                resetID: primary.id + MetadataLanguage.current().identifier
-                            )
-                        } else {
-                            Text(isMovie ? "本地视频文件" : "\(primary.seasonCount) 季 · \(primary.episodeCount) 集")
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(Theme.secondary)
-                        }
-
-                        if isMovie {
-                            movieControls
-                        }
-                        Spacer()
-                    }
-                    Spacer()
-                }
-                .padding(28)
-
-                if !isMovie {
-                    episodeSection
-                        .padding(.horizontal, 28)
-                        .padding(.bottom, 28)
-                }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 34) {
+                hero
+                if !isMovie { episodeSection }
             }
+            .padding(.horizontal, Metrics.pageInset)
+            .padding(.top, 20)
+            .padding(.bottom, 36)
         }
-        .background(Theme.background.ignoresSafeArea())
+        .background { AmbientBackdrop(url: model.posterURL(for: primary)) }
+        .artworkUnderToolbar()
+        .navigationTitle(primary.title)
+        .toolbar { toolbar }
         .task { await load() }
         .sheet(isPresented: $showEdit) {
             LibraryEditView(work: primary)
@@ -248,112 +187,178 @@ struct LibraryDetailView: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 12) {
-            Button {
-                model.route = .home
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 13, weight: .bold))
-                    .frame(width: 30, height: 30)
-                    .background(Theme.elevated, in: Circle())
+    // MARK: - Hero
+
+    private var hero: some View {
+        HStack(alignment: .bottom, spacing: 32) {
+            ArtworkBox(aspect: 2 / 3, cornerRadius: 14) { LibraryPoster(work: primary) }
+                .frame(width: 230)
+                .shadow(color: .black.opacity(0.28), radius: 24, y: 12)
+
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(primary.title)
+                        .font(.system(size: 36, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(3)
+                        .minimumScaleFactor(0.7)
+                        .textSelection(.enabled)
+                    MetaLine(parts: metaParts)
+                }
+                if isLoading {
+                    ProgressView().controlSize(.small)
+                } else {
+                    playControls
+                }
+                overview
             }
-            .buttonStyle(.plain)
-            .help("返回首页")
-            .accessibilityLabel("返回首页")
-            Text("媒体库")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Theme.secondary)
-            Spacer()
-            HStack(spacing: 12) {
-                if let group, group.works.count > 1 || model.libraryOverrides[primary.id]?.mergeGroupID != nil {
-                    Button {
-                        model.splitWork(primary)
-                    } label: {
-                        Label("拆分", systemImage: "scissors")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Theme.secondary)
-                }
-                if model.libraryOverrides[primary.id]?.mergeGroupID != nil {
-                    Button {
-                        model.clearGrouping(workID: primary.id)
-                    } label: {
-                        Label("恢复自动", systemImage: "arrow.uturn.backward")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Theme.secondary)
-                }
-                Button {
-                    showMerge = true
-                } label: {
-                    Label("合并到…", systemImage: "arrow.triangle.merge")
-                        .font(.system(size: 12, weight: .medium))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Theme.secondary)
-                Button {
-                    showEdit = true
-                } label: {
-                    Label("编辑信息", systemImage: "pencil")
-                        .font(.system(size: 12, weight: .medium))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Theme.secondary)
-            }
+            .frame(maxWidth: 680, alignment: .leading)
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 14)
+    }
+
+    private var metaParts: [String] {
+        var parts: [String] = []
+        if let year = primary.year { parts.append(String(year)) }
+        parts.append(isMovie ? "电影" : "剧集")
+        if !isMovie {
+            if primary.seasonCount > 0 { parts.append("\(primary.seasonCount) 季") }
+            if primary.episodeCount > 0 { parts.append("\(primary.episodeCount) 集") }
+        } else if let runtime = mergedEpisodes.first?.runtime, runtime >= 60 {
+            parts.append("\(Int(runtime / 60)) 分钟")
+        }
+        if let group, group.works.count > 1 {
+            parts.append(group.sourceLabel)
+        } else {
+            parts.append(LibraryAggregation.sourceLabel(primary.sourceKind))
+        }
+        return parts
     }
 
     @ViewBuilder
-    private var movieControls: some View {
-        if isLoading {
-            ProgressView().controlSize(.small)
-        } else if !movieVersions.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                if movieVersions.count > 1 {
-                    Picker("版本", selection: Binding(
-                        get: { selectedVersionID ?? movieVersions[0].id },
-                        set: { selectedVersionID = $0 }
-                    )) {
-                        ForEach(movieVersions) { version in
-                            Text(version.label).tag(version.id)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(maxWidth: 620)
-                }
-                Button {
-                    if let selectedMovieVersion {
-                        model.playMergedVersion(selectedMovieVersion)
-                    }
-                } label: {
-                    Label("播放", systemImage: "play.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                        .padding(.horizontal, 22)
-                        .padding(.vertical, 10)
-                        .background(Theme.accent, in: Capsule())
-                        .foregroundStyle(Theme.background)
-                }
-                .buttonStyle(.plain)
+    private var overview: some View {
+        if hideSpoilers {
+            HStack(spacing: 8) {
+                Text("简介已隐藏（防剧透）")
+                    .foregroundStyle(Theme.secondary)
+                Button("显示") { revealSpoiler = true }
+                    .buttonStyle(.link)
             }
+            .font(.body)
+        } else if let overview = primary.overview, !overview.isEmpty {
+            ExpandableOverview(
+                text: overview,
+                collapsedLines: 4,
+                fontSize: 13,
+                lineSpacing: 3,
+                resetID: primary.id + MetadataLanguage.current().identifier
+            )
         }
     }
 
+    /// What the main button plays: the episode in progress, otherwise the
+    /// first one not finished yet, otherwise the first.
+    private var nextEpisode: MergedLibraryEpisode? {
+        let ordered = mergedEpisodes.filter { $0.seasonNumber > 0 } + mergedEpisodes.filter { $0.seasonNumber <= 0 }
+        let inProgress = ordered
+            .filter { progress(of: $0) > 0 && progress(of: $0) < 1 }
+            .max { (records[$0.id]?.lastPlayedAt ?? .distantPast) < (records[$1.id]?.lastPlayedAt ?? .distantPast) }
+        return inProgress ?? ordered.first { progress(of: $0) < 1 } ?? ordered.first
+    }
+
+    private func progress(of episode: MergedLibraryEpisode) -> Double {
+        guard let record = records[episode.id] else { return 0 }
+        if record.isFinished { return 1 }
+        guard record.duration > 0 else { return 0 }
+        // Never reads as finished: only `isFinished` decides that.
+        return min(0.99, max(0, record.position / record.duration))
+    }
+
+    @ViewBuilder
+    private var playControls: some View {
+        if isMovie {
+            if let movie = mergedEpisodes.first, !movieVersions.isEmpty {
+                HStack(spacing: 12) {
+                    Button {
+                        if let selectedMovieVersion {
+                            model.playMergedVersion(selectedMovieVersion)
+                        }
+                    } label: {
+                        playLabel(progress(of: movie) > 0 && progress(of: movie) < 1 ? "继续播放" : "播放")
+                    }
+                    .primaryActionStyle()
+                    if movieVersions.count > 1 {
+                        Picker("版本", selection: Binding(
+                            get: { selectedVersionID ?? movieVersions[0].id },
+                            set: { selectedVersionID = $0 }
+                        )) {
+                            ForEach(movieVersions) { version in
+                                Text(version.label).tag(version.id)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                        .help("选择版本")
+                    } else if let label = selectedMovieVersion?.label {
+                        Text(label)
+                            .font(.callout)
+                            .foregroundStyle(Theme.secondary)
+                    }
+                }
+                .controlSize(.large)
+            }
+        } else if let next = nextEpisode, let version = next.versions.first {
+            let resuming = progress(of: next) > 0 && progress(of: next) < 1
+            Button {
+                model.playMergedVersion(version)
+            } label: {
+                playLabel([resuming ? "继续播放" : "播放", next.episodeLabel].compactMap { $0 }.joined(separator: " "))
+            }
+            .primaryActionStyle()
+            .controlSize(.large)
+        }
+    }
+
+    private func playLabel(_ title: String) -> some View {
+        Label(title, systemImage: "play.fill")
+            .font(.headline)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 2)
+    }
+
+    // MARK: - Toolbar
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button { model.route = .home } label: {
+                Label("返回", systemImage: "chevron.left")
+            }
+            .help("返回")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Menu {
+                Button("编辑信息…") { showEdit = true }
+                Button("合并到…") { showMerge = true }
+                if let group, group.works.count > 1 || model.libraryOverrides[primary.id]?.mergeGroupID != nil {
+                    Button("拆分") { model.splitWork(primary) }
+                }
+                if model.libraryOverrides[primary.id]?.mergeGroupID != nil {
+                    Button("恢复自动合并") { model.clearGrouping(workID: primary.id) }
+                }
+            } label: {
+                Label("更多", systemImage: "ellipsis")
+            }
+            .menuIndicator(.hidden)
+            .help("编辑、合并与拆分")
+        }
+    }
+
+    // MARK: - Episodes
+
     private var episodeSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("剧集")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                Text("\(mergedEpisodes.count) 集 · \(Set(mergedEpisodes.flatMap { $0.versions.map(\.work.sourceKind) }).count) 个来源")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.secondary)
-                Spacer()
+            SectionHeader(title: "剧集", detail: "\(visibleEpisodes.count) 集") {
                 if seasonNumbers.count > 1 {
                     Picker("季", selection: Binding(
                         get: { selectedSeasonNumber ?? seasonNumbers[0] },
@@ -363,76 +368,21 @@ struct LibraryDetailView: View {
                             Text("第 \(number) 季").tag(number)
                         }
                     }
-                    .pickerStyle(.menu)
-                    .frame(width: 160)
+                    .labelsHidden()
+                    .fixedSize()
+                    .accessibilityLabel("选择季")
                 }
             }
-            ForEach(visibleEpisodes) { episode in
-                HStack(spacing: 12) {
-                    Text(episode.episodeLabel ?? "—")
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(Theme.secondary)
-                        .frame(width: 56, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 8) {
-                            Text(episode.title)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(Theme.text)
-                            if episode.versions.count > 1 {
-                                Text("\(episode.versions.count) 个版本")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(Theme.elevated, in: Capsule())
-                                    .foregroundStyle(Theme.secondary)
-                            }
-                        }
-                        if hideSpoilers {
-                            Text("防剧透已开启")
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.secondary)
-                        } else if let overview = episode.overview, !overview.isEmpty {
-                            ExpandableOverview(
-                                text: overview,
-                                collapsedLines: 1,
-                                fontSize: 10.5,
-                                resetID: episode.id
-                            )
-                        }
-                    }
-                    Spacer()
-                    if episode.versions.count == 1, let version = episode.versions.first {
-                        Button {
-                            model.playMergedVersion(version)
-                        } label: {
-                            Image(systemName: "play.circle")
-                                .font(.system(size: 18))
-                                .foregroundStyle(Theme.accent)
-                        }
-                        .buttonStyle(.plain)
-                        .help("播放")
-                        .accessibilityLabel("播放这一集")
-                    } else {
-                        Menu {
-                            ForEach(episode.versions) { version in
-                                Button(version.label) {
-                                    model.playMergedVersion(version)
-                                }
-                            }
-                        } label: {
-                            Image(systemName: "play.circle")
-                                .font(.system(size: 18))
-                                .foregroundStyle(Theme.accent)
-                        }
-                        .menuStyle(.borderlessButton)
-                        .fixedSize()
-                        .help("选择版本播放")
-                        .accessibilityLabel("选择版本播放")
-                    }
+            LazyVStack(spacing: 2) {
+                ForEach(visibleEpisodes) { episode in
+                    LibraryEpisodeRow(
+                        episode: episode,
+                        progress: progress(of: episode),
+                        hidesOverview: hideSpoilers
+                    ) { model.playMergedVersion($0) }
                 }
-                .padding(10)
-                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
+            .padding(.horizontal, -12)
         }
     }
 
@@ -442,14 +392,103 @@ struct LibraryDetailView: View {
             id: work.id, key: work.mergeKey, primary: work, works: [work]
         )
         mergedEpisodes = model.mergedEpisodes(for: group)
-        if let firstSeason = mergedEpisodes.first(where: { $0.seasonNumber > 0 })?.seasonNumber {
-            selectedSeasonNumber = firstSeason
-        }
+        records = model.playbackRecords(for: mergedEpisodes)
+        // Open on the season the user is in the middle of.
+        selectedSeasonNumber = nextEpisode.map(\.seasonNumber).flatMap { $0 > 0 ? $0 : nil }
+            ?? seasonNumbers.first
         selectedVersionID = mergedEpisodes.first?.versions.first?.id
         isLoading = false
     }
 }
 
+private struct LibraryEpisodeRow: View {
+    let episode: MergedLibraryEpisode
+    let progress: Double
+    let hidesOverview: Bool
+    let play: (MergedLibraryVersion) -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Button {
+                if let version = episode.versions.first { play(version) }
+            } label: {
+                EpisodeNumberBadge(number: episode.episodeNumber, progress: progress)
+            }
+            .buttonStyle(.plain)
+            .help("播放")
+            .accessibilityLabel("播放 \(episode.episodeLabel ?? "") \(episode.title)")
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(episode.title)
+                    .font(.headline)
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                MetaLine(parts: [
+                    episode.episodeLabel ?? "",
+                    episode.runtime >= 60 ? "\(Int(episode.runtime / 60)) 分钟" : "",
+                    progress >= 1 ? "已看完" : (progress > 0 ? "已看 \(Int(progress * 100))%" : ""),
+                ])
+                if !hidesOverview, let overview = episode.overview, !overview.isEmpty {
+                    ExpandableOverview(text: overview, collapsedLines: 2, fontSize: 12, resetID: episode.id)
+                        .padding(.top, 2)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if episode.versions.count > 1 {
+                Menu("\(episode.versions.count) 个版本") {
+                    ForEach(episode.versions) { version in
+                        Button(version.label) { play(version) }
+                    }
+                }
+                .fixedSize()
+                .help("选择版本播放")
+            }
+        }
+        .padding(12)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) {
+            if let version = episode.versions.first { play(version) }
+        }
+        .cardHover(name: episode.id, row: true)
+    }
+}
+
+/// Episode number that turns into a play glyph under the pointer, with a ring
+/// for the watch progress.
+private struct EpisodeNumberBadge: View {
+    let number: Int
+    let progress: Double
+    @Environment(\.cardIsHovered) private var hovered
+
+    var body: some View {
+        ZStack {
+            Circle().fill(hovered ? Theme.accentFill : Theme.elevated)
+            if hovered {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+            } else if progress >= 1 {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Theme.accent)
+            } else {
+                Text("\(number)")
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Theme.text)
+            }
+            if progress > 0, progress < 1 {
+                Circle()
+                    .trim(from: 0, to: progress)
+                    .stroke(Theme.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .padding(1.5)
+            }
+        }
+        .frame(width: 42, height: 42)
+        .contentShape(Circle())
+    }
+}
 
 struct LibraryEditView: View {
     @EnvironmentObject private var model: AppModel
@@ -475,55 +514,45 @@ struct LibraryEditView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("编辑媒体信息")
-                        .font(.system(size: 17, weight: .semibold))
-                    Text("仅修改本地媒体库，不改服务器或文件名。")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("取消") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-            }
-
+        SheetScaffold(
+            title: "编辑媒体信息",
+            subtitle: "仅修改本地媒体库，不改服务器或文件名。",
+            systemImage: "pencil",
+            width: 580
+        ) {
             Form {
                 TextField("标题", text: $title)
                 TextField("年份", text: $year, prompt: Text("2026"))
-                TextField("海报 URL 或本地路径", text: $poster, prompt: Text("https://… 或 /Users/…/poster.jpg"))
+                TextField("海报", text: $poster, prompt: Text(verbatim: "https://… 或 /Users/…/poster.jpg"))
                 TextField("简介", text: $overview, axis: .vertical)
                     .lineLimit(4...8)
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
-
-            HStack {
-                Button("清除本地覆盖", role: .destructive) {
-                    model.clearOverride(workID: work.id)
-                    dismiss()
-                }
-                Spacer()
-                Button("保存") {
-                    model.setOverride(
-                        workID: work.id,
-                        title: title,
-                        year: Int(year),
-                        overview: overview,
-                        poster: poster.isEmpty ? nil : poster
-                    )
-                    dismiss()
-                }
-                .keyboardShortcut(.defaultAction)
+            .scrollDisabled(true)
+            .fixedSize(horizontal: false, vertical: true)
+        } footer: {
+            Button("恢复原始信息", role: .destructive) {
+                model.clearOverride(workID: work.id)
+                dismiss()
             }
+            Spacer()
+            Button("取消") { dismiss() }
+                .keyboardShortcut(.cancelAction)
+            Button("保存") {
+                model.setOverride(
+                    workID: work.id,
+                    title: title,
+                    year: Int(year),
+                    overview: overview,
+                    poster: poster.isEmpty ? nil : poster
+                )
+                dismiss()
+            }
+            .keyboardShortcut(.defaultAction)
         }
-        .padding(22)
-        .frame(width: 600)
-        .background(Theme.background)
     }
 }
-
 
 struct LibraryMergeView: View {
     @EnvironmentObject private var model: AppModel
@@ -547,52 +576,52 @@ struct LibraryMergeView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("合并到另一部作品")
-                        .font(.system(size: 17, weight: .semibold))
-                    Text("把《\(current.title)》及其来源/版本并入所选作品；不会修改文件或服务器。")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("取消") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-            }
+        SheetScaffold(
+            title: "合并到另一部作品",
+            subtitle: "把《\(current.title)》及其来源/版本并入所选作品；不会修改文件或服务器。",
+            systemImage: "arrow.triangle.merge",
+            width: 540
+        ) {
             TextField("搜索作品", text: $search)
                 .textFieldStyle(.roundedBorder)
-            ScrollView {
-                LazyVStack(spacing: 6) {
-                    ForEach(candidates) { candidate in
-                        Button {
-                            model.mergeWork(current, into: candidate)
-                            dismiss()
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(candidate.title)
-                                        .font(.system(size: 13, weight: .medium))
-                                        .foregroundStyle(Theme.text)
-                                    Text("\(candidate.kind == .movie ? "电影" : "剧集") · \(candidate.sourceKind)")
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(Theme.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: "arrow.triangle.merge")
-                                    .foregroundStyle(Theme.accent)
-                            }
-                            .padding(10)
-                            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
+                .controlSize(.large)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 8)
+            List(candidates) { candidate in
+                HStack(spacing: 12) {
+                    ArtworkBox(aspect: 2 / 3, cornerRadius: 5) { LibraryPoster(work: candidate) }
+                        .frame(width: 34)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(candidate.title)
+                            .font(.headline)
+                            .foregroundStyle(Theme.text)
+                        MetaLine(parts: [
+                            candidate.year.map(String.init) ?? "",
+                            candidate.kind == .movie ? "电影" : "剧集",
+                            LibraryAggregation.sourceLabel(candidate.sourceKind),
+                        ])
                     }
+                    .lineLimit(1)
+                    Spacer()
+                    Button("合并") {
+                        model.mergeWork(current, into: candidate)
+                        dismiss()
+                    }
+                    .accessibilityLabel("合并到 \(candidate.title)")
+                }
+                .padding(.vertical, 4)
+            }
+            .listStyle(.inset)
+            .frame(height: 340)
+            .overlay {
+                if candidates.isEmpty {
+                    ContentUnavailableView("没有可合并的作品", systemImage: "rectangle.stack")
                 }
             }
-            .frame(maxHeight: 360)
+        } footer: {
+            Spacer()
+            Button("取消") { dismiss() }
+                .keyboardShortcut(.cancelAction)
         }
-        .padding(22)
-        .frame(width: 560)
-        .background(Theme.background)
     }
 }

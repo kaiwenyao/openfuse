@@ -8,6 +8,7 @@ import SwiftUI
 struct JellyfinDetailPage: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var systemColorScheme
     let source: JellyfinSource
     let itemID: String
     let initialEpisodeID: String?
@@ -58,40 +59,41 @@ struct JellyfinDetailPage: View {
         model.jellyfinImageURL(source: source, item: heroItem, type: "Backdrop", maxWidth: 1600) != nil
     }
     private var heroTextColor: Color { hasBackdrop ? .white : Theme.text }
+    private var heroSecondaryColor: Color { hasBackdrop ? .white.opacity(0.82) : Theme.secondary }
 
     var body: some View {
         Group {
             if isLoading && item == nil {
-                Spacer()
                 ProgressView("正在读取资料…")
                     .foregroundStyle(Theme.secondary)
-                Spacer()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let errorMessage, item == nil {
-                Spacer()
-                VStack(spacing: 12) {
+                ContentUnavailableView {
+                    Label("无法读取资料", systemImage: "wifi.exclamationmark")
+                } description: {
                     Text(errorMessage)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.secondary)
+                } actions: {
                     Button("重试") { Task { await loadInitial() } }
+                        .secondaryActionStyle()
+                        .controlSize(.large)
                 }
-                Spacer()
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 20) {
+                        VStack(alignment: .leading, spacing: 32) {
                             hero
                             if isSeries {
-                                seasonSelector
                                 episodeStrip
                                     .id("episodes-section")
                             }
-                            ratingsSection
                             castSection
                             technicalSection
                                 .id("technical-section")
                         }
-                        .padding(.bottom, 28)
+                        .padding(.bottom, 32)
                     }
+                    // The backdrop runs to the top edge of the window.
+                    .ignoresSafeArea(edges: .top)
                     .onAppear {
                         if ProcessInfo.processInfo.environment["OPENFUSE_DETAIL_SCROLL_TECHNICAL"] == "1" {
                             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
@@ -108,126 +110,120 @@ struct JellyfinDetailPage: View {
                 }
             }
         }
+        .background(Theme.background.ignoresSafeArea())
+        .artworkUnderToolbar()
         .task { await loadInitial() }
     }
 
     // MARK: - Hero
 
+    /// Full-bleed backdrop with the title block on its lower edge. The text
+    /// sizes the hero, so an expanded synopsis makes it taller instead of
+    /// running out of the picture.
     private var hero: some View {
-        ViewThatFits(in: .horizontal) {
-            wideHero.frame(minWidth: 1000)
-            narrowHero
-        }
-    }
-
-    private var wideHero: some View {
-        ZStack(alignment: .bottomLeading) {
-            heroBackground
-                .frame(height: 350)
-                .clipped()
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.15), .black.opacity(0.82)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: 350)
-            heroInfo(textColor: heroTextColor)
-                .padding(.horizontal, 26)
-                .padding(.bottom, 22)
-                .frame(maxWidth: 760, alignment: .leading)
-        }
-        .frame(height: 350)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    private var narrowHero: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            heroBackground
-                .frame(height: 190)
-                .clipped()
-            heroInfo(textColor: Theme.text)
-                .padding(18)
-        }
-        .background(Theme.panel)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    @ViewBuilder
-    private var heroBackground: some View {
-        if let url = model.jellyfinImageURL(
-            source: source,
-            item: heroItem,
-            type: "Backdrop",
-            maxWidth: 1600
-        ) {
-            RemoteImage(url: url, maxPixelSize: 2048) { fallbackHeroBackground }
-        } else {
-            fallbackHeroBackground
-        }
-    }
-
-    private var fallbackHeroBackground: some View {
-        ZStack {
-            Theme.panel
-            if let poster = model.jellyfinImageURL(
-                source: source,
-                item: currentItem,
-                maxWidth: 400
-            ) {
-                HStack {
-                    RemoteImage(url: poster, maxPixelSize: 256) { Color.clear }
-                        .frame(width: 110, height: 165)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .padding(.leading, 24)
-                    Spacer()
+        HStack(alignment: .bottom, spacing: 28) {
+            if !hasBackdrop, let poster = model.jellyfinImageURL(source: source, item: currentItem, maxWidth: 400) {
+                ArtworkBox(aspect: currentItem.itemType == "Episode" ? 16 / 9 : 2 / 3, cornerRadius: 14) {
+                    RemoteImage(url: poster, maxPixelSize: 1024) { ArtworkPlaceholder(systemImage: "film") }
                 }
+                .frame(width: currentItem.itemType == "Episode" ? 300 : 210)
+                .shadow(color: .black.opacity(0.28), radius: 22, y: 12)
             }
+            heroInfo
+                .frame(maxWidth: 720, alignment: .leading)
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, Metrics.pageInset)
+        .padding(.top, hasBackdrop ? 210 : 80)
+        .padding(.bottom, 26)
+        .frame(maxWidth: .infinity, minHeight: hasBackdrop ? 470 : 0, alignment: .bottomLeading)
+        .background {
+            if hasBackdrop { heroBackdrop }
+        }
+        .environment(\.colorScheme, hasBackdrop ? .dark : systemColorScheme)
     }
 
-    private func heroInfo(textColor: Color) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(titleText)
-                .font(.system(size: 26, weight: .bold))
-                .foregroundStyle(textColor)
-                .lineLimit(2)
-            Text(metadataLine)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(textColor.opacity(0.78))
-                .lineLimit(2)
-            if let overview = currentItem.overview, !overview.isEmpty {
-                ExpandableOverview(
-                    text: overview,
-                    collapsedLines: 4,
-                    fontSize: 12,
-                    color: textColor.opacity(0.86),
-                    resetID: currentItem.id,
-                    toggleColor: textColor
+    private var heroBackdrop: some View {
+        Color.black
+            .overlay {
+                RemoteImage(
+                    url: model.jellyfinImageURL(source: source, item: heroItem, type: "Backdrop", maxWidth: 1920),
+                    maxPixelSize: 2048
+                ) { Color(white: 0.12) }
+            }
+            .clipped()
+            .overlay {
+                // The text sits on whatever the server returns, so its half of
+                // the picture has to be dark enough for white on a white frame.
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(0.30), location: 0),
+                        .init(color: .black.opacity(0.10), location: 0.25),
+                        .init(color: .black.opacity(0.62), location: 0.55),
+                        .init(color: .black.opacity(0.88), location: 1),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
                 )
+            }
+            .accessibilityHidden(true)
+    }
+
+    private var heroInfo: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let seriesName = series?.name ?? currentItem.seriesName, currentItem.itemType == "Episode" {
+                    Text(seriesName)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(heroSecondaryColor)
+                }
+                Text(titleText)
+                    .font(.system(size: 36, weight: .bold))
+                    .foregroundStyle(heroTextColor)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                    .textSelection(.enabled)
+                Text(metadataLine)
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(heroSecondaryColor)
+                    .lineLimit(2)
             }
             HStack(spacing: 12) {
                 Button {
                     Task { await play() }
                 } label: {
                     Label(playLabel, systemImage: "play.fill")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 9)
-                        .background(.white.opacity(0.92), in: Capsule())
-                        .foregroundStyle(.black)
+                        .font(.headline)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 2)
                 }
-                .buttonStyle(.plain)
+                .primaryActionStyle()
+                .controlSize(.large)
                 .disabled(playback == nil || playBusy)
-                if isPlaybackLoading { ProgressView().controlSize(.small).tint(.white) }
+                if isPlaybackLoading || playBusy { ProgressView().controlSize(.small) }
                 if let source = currentSource {
                     Text(versionText(source))
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(textColor.opacity(0.65))
+                        .font(.callout)
+                        .foregroundStyle(heroSecondaryColor)
                         .lineLimit(1)
                 }
-                Spacer(minLength: 0)
             }
-            .padding(.top, 2)
+            if let overview = currentItem.overview, !overview.isEmpty {
+                ExpandableOverview(
+                    text: overview,
+                    collapsedLines: 3,
+                    fontSize: 13,
+                    color: hasBackdrop ? .white.opacity(0.9) : Theme.secondary,
+                    lineSpacing: 3,
+                    resetID: currentItem.id,
+                    toggleColor: hasBackdrop ? .white : Theme.accent
+                )
+            }
+            if !ratingChips.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    RatingChips(ratings: ratingChips)
+                }
+            }
         }
     }
 
@@ -266,62 +262,42 @@ struct JellyfinDetailPage: View {
     @ViewBuilder
     private var seasonSelector: some View {
         if seasons.count > 1 {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("季")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.secondary)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(seasons) { season in
-                            Button {
-                                Task { await selectSeason(season) }
-                            } label: {
-                                Text(season.name)
-                                    .font(.system(size: 12, weight: .medium))
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 7)
-                                    .background(
-                                        selectedSeasonID == season.id ? Theme.accent.opacity(0.18) : Theme.panel,
-                                        in: Capsule()
-                                    )
-                                    .foregroundStyle(selectedSeasonID == season.id ? Theme.accent : Theme.text)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(season.name)
-                        }
-                    }
+            Picker("季", selection: Binding(
+                get: { selectedSeasonID ?? seasons[0].id },
+                set: { id in
+                    guard id != selectedSeasonID, let season = seasons.first(where: { $0.id == id }) else { return }
+                    Task { await selectSeason(season) }
+                }
+            )) {
+                ForEach(seasons) { season in
+                    Text(season.name).tag(season.id)
                 }
             }
-            .padding(.horizontal, 24)
+            .labelsHidden()
+            .fixedSize()
+            .accessibilityLabel("选择季")
         }
     }
 
     private var episodeStrip: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("分集")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                Spacer()
-                if let selected = episodes.first(where: { $0.id == selectedEpisodeID }) {
-                    Text(selected.episodeLabel ?? "")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(Theme.secondary)
-                }
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "分集", detail: episodes.isEmpty ? nil : "\(episodes.count) 集") {
+                seasonSelector
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, Metrics.pageInset)
 
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 14) {
+                    LazyHStack(alignment: .top, spacing: 18) {
                         ForEach(episodes) { episode in
                             episodeCard(episode)
                                 .id(episode.id)
                         }
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, Metrics.pageInset)
+                    .padding(.vertical, 10)
                 }
+                .padding(.vertical, -10)
                 .onAppear {
                     if let selectedEpisodeID {
                         proxy.scrollTo(selectedEpisodeID, anchor: .center)
@@ -344,63 +320,33 @@ struct JellyfinDetailPage: View {
         return Button {
             Task { await selectEpisode(episode) }
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                ZStack(alignment: .bottom) {
-                    RoundedRectangle(cornerRadius: 8).fill(Theme.elevated)
+            VStack(alignment: .leading, spacing: 8) {
+                EpisodeStillFrame(isSelected: selected, progress: progress) {
                     if let url = model.jellyfinImageURL(source: source, item: episode, maxWidth: 480) {
-                        RemoteImage(url: url, maxPixelSize: 256) {
-                            Image(systemName: "film.fill").foregroundStyle(Theme.secondary)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipped()
+                        RemoteImage(url: url, maxPixelSize: 512) { ArtworkPlaceholder(systemImage: "film") }
                     } else {
-                        Image(systemName: "film.fill").foregroundStyle(Theme.secondary)
-                    }
-                    if progress > 0 {
-                        GeometryReader { proxy in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(.black.opacity(0.55))
-                                Capsule().fill(Theme.accent)
-                                    .frame(width: proxy.size.width * progress)
-                            }
-                        }
-                        .frame(height: 3)
-                        .padding(.horizontal, 6)
-                        .padding(.bottom, 5)
+                        ArtworkPlaceholder(systemImage: "film")
                     }
                 }
-                .frame(width: 172, height: 97)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(selected ? Theme.accent : Color.clear, lineWidth: 2)
-                )
-                .overlay(alignment: .topTrailing) {
-                    if selected {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 15, weight: .semibold))
-                            .symbolRenderingMode(.palette)
-                            .foregroundStyle(Theme.background, Theme.accent)
-                            .padding(5)
-                            .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text([episode.episodeLabel, episode.name].compactMap { $0 }.joined(separator: " · "))
+                        .font(.headline)
+                        .foregroundStyle(selected ? Theme.accent : Theme.text)
+                        .lineLimit(1)
+                    if let overview = episode.overview, !overview.isEmpty {
+                        Text(overview)
+                            .font(.callout)
+                            .foregroundStyle(Theme.secondary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
                     }
                 }
-
-                Text([episode.episodeLabel, episode.name].compactMap { $0 }.joined(separator: " · "))
-                    .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
-                    .foregroundStyle(selected ? Theme.accent : Theme.text)
-                    .lineLimit(1)
-                    .frame(width: 172, alignment: .leading)
-                if let overview = episode.overview, !overview.isEmpty {
-                    Text(overview)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.secondary)
-                        .lineLimit(2)
-                        .frame(width: 172, alignment: .leading)
-                }
+                .padding(.horizontal, 2)
             }
+            .frame(width: 216, alignment: .leading)
             .contentShape(Rectangle())
         }
+        .cardHover(name: episode.name)
         .buttonStyle(.plain)
         .accessibilityLabel("\(episode.episodeLabel ?? "") \(episode.name)")
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -413,32 +359,6 @@ struct JellyfinDetailPage: View {
     }
 
     // MARK: - Ratings
-
-    private var ratingsSection: some View {
-        let chips = ratingChips
-        return Group {
-            if !chips.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("评分")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.secondary)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(chips, id: \.self) { chip in
-                                Text(chip)
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(Theme.panel, in: Capsule())
-                                    .foregroundStyle(Theme.text)
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 24)
-            }
-        }
-    }
 
     private var ratingChips: [String] {
         var chips: [String] = []
@@ -459,58 +379,56 @@ struct JellyfinDetailPage: View {
 
     // MARK: - Cast
 
+    @ViewBuilder
     private var castSection: some View {
-        Group {
-            if !people.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(peopleFromSeries ? "本剧演职员" : "演职员")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.secondary)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 14) {
-                            ForEach(people) { person in
-                                personCard(person)
-                            }
-                        }
+        if !people.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: peopleFromSeries ? "本剧演职员" : "演职员")
+                    .padding(.horizontal, Metrics.pageInset)
+                MediaRail {
+                    ForEach(people) { person in
+                        personCard(person)
                     }
                 }
-                .padding(.horizontal, 24)
             }
         }
     }
 
     private func personCard(_ person: JellyfinPerson) -> some View {
-        VStack(spacing: 5) {
-            ZStack {
-                Circle().fill(Theme.elevated)
-                if let url = model.jellyfinPersonImageURL(source: source, person: person) {
-                    RemoteImage(url: url, maxPixelSize: 128) { personPlaceholder }
-                } else {
-                    personPlaceholder
+        VStack(spacing: 8) {
+            Color.clear
+                .frame(width: 88, height: 88)
+                .overlay {
+                    if let url = model.jellyfinPersonImageURL(source: source, person: person) {
+                        RemoteImage(url: url, maxPixelSize: 256) { personPlaceholder }
+                    } else {
+                        personPlaceholder
+                    }
                 }
+                .clipShape(Circle())
+                .overlay(Circle().strokeBorder(Theme.stroke, lineWidth: 1))
+            VStack(spacing: 2) {
+                Text(person.name)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(Theme.text)
+                Text(roleLabel(person))
+                    .font(.callout)
+                    .foregroundStyle(Theme.secondary)
             }
-            .frame(width: 56, height: 56)
-            .clipShape(Circle())
-            Text(person.name)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Theme.text)
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
-                .frame(width: 72)
-            Text(roleLabel(person))
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.secondary)
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
-                .frame(width: 72)
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
         }
-        .frame(width: 72)
+        .frame(width: 104)
+        .accessibilityElement(children: .combine)
     }
 
     private var personPlaceholder: some View {
-        Image(systemName: "person.crop.circle.fill")
-            .font(.system(size: 30))
-            .foregroundStyle(Theme.secondary)
+        ZStack {
+            Theme.elevated
+            Image(systemName: "person.fill")
+                .font(.system(size: 32))
+                .foregroundStyle(Theme.secondary)
+        }
     }
 
     private func roleLabel(_ person: JellyfinPerson) -> String {
@@ -531,74 +449,78 @@ struct JellyfinDetailPage: View {
 
     // MARK: - Technical information
 
+    @ViewBuilder
     private var technicalSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let playback, playback.mediaSources.count > 1 {
-                Text("版本")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.secondary)
-                Picker("版本", selection: Binding(
-                    get: { selectedSourceID ?? playback.mediaSources[0].id },
-                    set: { newValue in
-                        selectedSourceID = newValue
-                        showMediaInfo = false
-                        model.setJellyfinDetailSelection(
-                            source: source,
-                            detailItemID: itemID,
-                            seasonID: selectedSeasonID,
-                            episodeID: selectedEpisodeID,
-                            mediaSourceID: newValue
-                        )
-                    }
-                )) {
-                    ForEach(playback.mediaSources) { media in
-                        Text(media.name.isEmpty ? media.id : media.name).tag(media.id)
+        VStack(alignment: .leading, spacing: 12) {
+            if let playback, !playback.mediaSources.isEmpty {
+                SectionHeader(title: "媒体信息") {
+                    if playback.mediaSources.count > 1 {
+                        Picker("版本", selection: Binding(
+                            get: { selectedSourceID ?? playback.mediaSources[0].id },
+                            set: { newValue in
+                                selectedSourceID = newValue
+                                showMediaInfo = false
+                                model.setJellyfinDetailSelection(
+                                    source: source,
+                                    detailItemID: itemID,
+                                    seasonID: selectedSeasonID,
+                                    episodeID: selectedEpisodeID,
+                                    mediaSourceID: newValue
+                                )
+                            }
+                        )) {
+                            ForEach(playback.mediaSources) { media in
+                                Text(media.name.isEmpty ? media.id : media.name).tag(media.id)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                        .accessibilityLabel("选择版本")
                     }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
             }
 
             if let summary = mediaSummary {
-                Text(summary.shortLine)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                DisclosureGroup("媒体信息", isExpanded: $showMediaInfo) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(summary.detailLines, id: \.0) { pair in
-                            HStack(alignment: .top, spacing: 12) {
-                                Text(pair.0)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(Theme.secondary)
-                                    .frame(width: 74, alignment: .leading)
-                                Text(pair.1)
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundStyle(Theme.text)
-                                Spacer(minLength: 0)
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(summary.shortLine)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    DisclosureGroup("全部参数", isExpanded: $showMediaInfo) {
+                        Grid(alignment: .topLeading, horizontalSpacing: 18, verticalSpacing: 8) {
+                            ForEach(summary.detailLines, id: \.0) { pair in
+                                GridRow {
+                                    Text(pair.0).foregroundStyle(Theme.secondary)
+                                    Text(pair.1)
+                                        .foregroundStyle(Theme.text)
+                                        .textSelection(.enabled)
+                                }
+                            }
+                            if summary.detailLines.isEmpty {
+                                Text("服务器没有返回更多参数").foregroundStyle(Theme.secondary)
                             }
                         }
-                        if summary.detailLines.isEmpty {
-                            Text("服务器没有返回更多参数")
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.secondary)
-                        }
+                        .monospacedDigit()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 10)
                     }
-                    .padding(.top, 6)
+                    .foregroundStyle(Theme.secondary)
                 }
-                .font(.system(size: 11.5, weight: .medium))
-                .tint(Theme.accent)
+                .font(.callout)
+                .padding(16)
+                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .artworkEdge(cornerRadius: 14)
             } else if isPlaybackLoading {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("正在读取文件参数…")
-                        .font(.system(size: 11))
+                        .font(.callout)
                         .foregroundStyle(Theme.secondary)
                 }
             }
         }
-        .padding(.horizontal, 24)
+        .padding(.horizontal, Metrics.pageInset)
     }
 
     // MARK: - Loading

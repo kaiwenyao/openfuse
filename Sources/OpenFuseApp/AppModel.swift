@@ -2530,6 +2530,19 @@ final class AppModel: ObservableObject {
         return nil
     }
 
+    /// Latest playback record of each episode, keyed by `MergedLibraryEpisode.id`.
+    /// The detail page reads it once per visit instead of once per row.
+    func playbackRecords(for episodes: [MergedLibraryEpisode]) -> [String: PlaybackRecord] {
+        let records = Dictionary(store.allRecords().map { ($0.mediaPath, $0) }, uniquingKeysWith: { $1 })
+        var result: [String: PlaybackRecord] = [:]
+        for episode in episodes {
+            result[episode.id] = episode.versions
+                .compactMap { playbackRecord(for: $0.episode, records: records) }
+                .max { $0.lastPlayedAt < $1.lastPlayedAt }
+        }
+        return result
+    }
+
     func group(for work: LibraryWork) -> LibraryGroup? {
         if let direct = libraryGroups.first(where: { $0.works.contains { $0.id == work.id } }) {
             return direct

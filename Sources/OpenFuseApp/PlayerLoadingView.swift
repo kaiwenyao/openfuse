@@ -17,21 +17,10 @@ struct PlayerLoadingView: View {
             // The poster is usually still in `ImageLoader`'s memory cache —
             // the user just clicked that card — so this is close to free and
             // keeps the transition continuous instead of cutting to a spinner.
-            if let poster = model.loadingPosterURL {
-                RemoteImage(url: poster, maxPixelSize: 1024) {
-                    Color.clear
-                }
-                .scaledToFill()
-                .blur(radius: 26)
-                .opacity(0.34)
-                .overlay(Theme.background.opacity(0.55))
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
-            }
+            AmbientBackdrop(url: model.loadingPosterURL)
             content
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.background.ignoresSafeArea())
         .onChange(of: model.loadingError) { _, value in
             if let value {
                 AccessibilityAnnouncer.announce(value, priority: .critical)
@@ -41,30 +30,14 @@ struct PlayerLoadingView: View {
 
     private var content: some View {
         VStack(spacing: 0) {
-            HStack {
-                Button {
-                    model.cancelLoading()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .bold))
-                        .frame(width: 32, height: 32)
-                        .background(Theme.elevated, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .help("取消加载")
-                .accessibilityLabel("取消加载")
-                Spacer()
-            }
-            .padding(22)
-
             Spacer()
             VStack(spacing: 14) {
                 if let error = model.loadingError {
                     Image(systemName: "exclamationmark.triangle")
-                        .font(.system(size: 30))
+                        .font(.system(size: 40, weight: .light))
                         .foregroundStyle(Theme.secondary)
                     Text(error)
-                        .font(.system(size: 13))
+                        .font(.body)
                         .foregroundStyle(Theme.secondary)
                         .multilineTextAlignment(.center)
                     HStack(spacing: 12) {
@@ -72,30 +45,40 @@ struct PlayerLoadingView: View {
                         // again, so that case offers the useful action instead.
                         if !model.loadingFailure.offersRemoveFromHistory {
                             Button("重试") { model.retryLoading() }
-                                .buttonStyle(.borderedProminent)
+                                .primaryActionStyle()
                         }
                         if model.loadingFailure.offersRemoveFromHistory {
                             Button("从历史中移除") { model.removeFailedRecordFromHistory() }
-                                .buttonStyle(.borderedProminent)
+                                .primaryActionStyle()
                         }
                         Button("返回首页") { model.cancelLoading() }
-                            .buttonStyle(.bordered)
+                            .secondaryActionStyle()
                     }
+                    .controlSize(.large)
                 } else {
+                    if let poster = model.loadingPosterURL {
+                        ArtworkBox(aspect: 2 / 3, cornerRadius: 14) {
+                            RemoteImage(url: poster, maxPixelSize: 1024) { Theme.elevated }
+                        }
+                        .frame(width: 170)
+                        .shadow(color: .black.opacity(0.28), radius: 22, y: 12)
+                        .padding(.bottom, 10)
+                        .accessibilityHidden(true)
+                    }
                     ProgressView()
                         .controlSize(.large)
                     Text(model.loadingTitle)
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.title.weight(.bold))
                         .foregroundStyle(Theme.text)
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
                     if !model.loadingSubtitle.isEmpty {
                         Text(model.loadingSubtitle)
-                            .font(.system(size: 12, design: .monospaced))
+                            .font(.callout)
                             .foregroundStyle(Theme.secondary)
                     }
                     Text(stageLabel)
-                        .font(.system(size: 11.5))
+                        .font(.callout)
                         .foregroundStyle(Theme.secondary)
                         .accessibilityLabel(stageLabel)
                 }
@@ -105,13 +88,9 @@ struct PlayerLoadingView: View {
             Spacer()
 
             Button("取消") { model.cancelLoading() }
-                .buttonStyle(.plain)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(Theme.secondary)
-                .contentShape(Rectangle())
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .padding(.bottom, 16)
+                .secondaryActionStyle()
+                .controlSize(.large)
+                .padding(.bottom, 28)
                 .accessibilityLabel("取消加载")
                 .keyboardShortcut(.cancelAction)
         }

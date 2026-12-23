@@ -37,12 +37,12 @@ struct PlayerScrubber: View {
     @State private var hoverBeganAt = CFAbsoluteTimeGetCurrent()
     @State private var autoHovered = false
 
-    private let trackHeight: CGFloat = 4
+    private let trackHeight: CGFloat = 5
     /// The track paints 4pt but accepts clicks over 28pt. With
     /// `DragGesture(minimumDistance: 0)` a 22pt band meant a near-miss jumped
     /// the playhead; 28pt matches the 2.5.8 floor with room for imprecision.
     private let trackHitHeight: CGFloat = 28
-    private let knobSize: CGFloat = 11
+    private let knobSize: CGFloat = 13
     private let previewWidth: CGFloat = 168
 
     var body: some View {
@@ -59,27 +59,22 @@ struct PlayerScrubber: View {
                 // the played portion (seekable ranges, so a remote file that was
                 // seeked can show more than one span).
                 //
-                // A colour alone cannot separate this band from both neighbours:
-                // the unplayed track is dark and the played accent is very light,
-                // so no single grey is ≥3:1 against both. The band is therefore
-                // made *taller* than the track as well, which is a non-colour cue.
+                // White at three strengths: unplayed, cached, played.
                 ForEach(Array(ranges.enumerated()), id: \.offset) { _, range in
                     let start = fraction(range.start, width: width)
                     let end = fraction(range.end, width: width)
                     Capsule(style: .continuous)
-                        .fill(Theme.accent.opacity(0.42))
-                        .frame(width: max(0, width * (end - start)), height: trackHeight + 3)
+                        .fill(.white.opacity(0.30))
+                        .frame(width: max(0, width * (end - start)), height: trackHeight)
                         .offset(x: width * start)
                 }
                 Capsule(style: .continuous)
-                    .fill(Theme.accent)
+                    .fill(.white)
                     .frame(width: width * played, height: trackHeight)
-                // White reads 12:1 on the panel but only 1.91:1 on the played
-                // accent; the dark ring separates it from the track while the
-                // white fill keeps it visible over the panel.
+                // The dark ring separates the knob from the white played span.
                 Circle()
                     .fill(Color.white)
-                    .overlay(Circle().stroke(Theme.background, lineWidth: 1.5))
+                    .overlay(Circle().stroke(.black.opacity(0.55), lineWidth: 1))
                     .frame(width: knobSize, height: knobSize)
                     .offset(x: offset(for: played, width: width))
                     .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
@@ -118,7 +113,7 @@ struct PlayerScrubber: View {
                             width: width,
                             previewWidth: previewWidth
                         ),
-                        y: previewBelow ? 28 : -126
+                        y: previewBelow ? 34 : -104
                     )
                     .allowsHitTesting(false)
                     .transition(.opacity)
@@ -270,7 +265,7 @@ struct PlayerTimeRow: View {
     var body: some View {
         HStack(spacing: compact ? 7 : 10) {
             Text(Timecode.short(current))
-                .font(.system(size: compact ? 10 : 11, weight: .medium, design: .monospaced))
+                .font(.system(size: compact ? 11 : 12, weight: .medium))
                 .foregroundStyle(.white.opacity(0.85))
                 .frame(width: compact ? 44 : 52, alignment: .trailing)
                 .monospacedDigit()
@@ -286,8 +281,8 @@ struct PlayerTimeRow: View {
             )
 
             Text(remaining)
-                .font(.system(size: compact ? 10 : 11, weight: .medium, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.62))
+                .font(.system(size: compact ? 11 : 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.85))
                 .frame(width: compact ? 50 : 58, alignment: .leading)
                 .monospacedDigit()
         }
@@ -310,41 +305,37 @@ private struct ThumbnailPreview: View {
     let failed: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ZStack {
-                Color.black.opacity(0.9)
-                if let image {
-                    Image(nsImage: image)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                } else if loading {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(.white)
-                } else if failed {
-                    Text("无缩略图")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.55))
-                }
+        ZStack {
+            Color(white: 0.1)
+            if let image {
+                Image(nsImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else if loading {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(.white)
+            } else if failed {
+                Text("无缩略图")
+                    .font(.callout)
+                    .foregroundStyle(.white.opacity(0.75))
             }
-            .frame(width: 168, height: 94.5)
-            .clipped()
-
-            HStack(spacing: 6) {
-                Text(Timecode.short(time))
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.9))
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(Color.black.opacity(0.86))
         }
-        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .stroke(Color.white.opacity(0.16), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
+        .frame(width: 168, height: 94.5)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(.white.opacity(0.35), lineWidth: 1)
+        }
+        .overlay(alignment: .bottom) {
+            Text(Timecode.short(time))
+                .font(.callout.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 2)
+                .background(.black.opacity(0.72), in: Capsule())
+                .padding(.bottom, 6)
+        }
+        .shadow(color: .black.opacity(0.45), radius: 12, y: 5)
     }
 }

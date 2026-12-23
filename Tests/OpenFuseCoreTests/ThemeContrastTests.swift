@@ -107,8 +107,8 @@ final class ThemeContrastTests: XCTestCase {
     }
 
     func testCompositeMatchesKnownValue() {
-        // accent@0.42 over the dark panel: the scrubber's buffered band.
+        // accent@0.42 over the dark panel.
         let band = ThemePalette.composite(ThemePalette.accent.dark, alpha: 0.42, over: ThemePalette.panel.dark)
-        XCTAssertEqual(band, 0x33627A)
+        XCTAssertEqual(band, 0x3A677E)
     }
 }

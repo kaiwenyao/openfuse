@@ -8,16 +8,15 @@ struct VolumeControl: View {
     var compact = false
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 2) {
             Button {
                 player.toggleMute()
             } label: {
                 Image(systemName: iconName)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .frame(width: 18, height: 18)
-                    .contentShape(Rectangle())
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(width: 22)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerIconButtonStyle(minimumTarget: 32))
             .help(player.volume > 0 ? "静音" : "取消静音")
             .accessibilityLabel(player.volume > 0 ? "静音" : "取消静音")
 
@@ -56,17 +55,24 @@ struct PlayerVolumeHUD: View {
 
     var body: some View {
         if player.showVolumeHUD {
-            HStack(spacing: 9) {
+            HStack(spacing: 12) {
                 Image(systemName: iconName)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 24)
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.25))
+                    Capsule().fill(.white)
+                        .frame(width: 130 * min(max(player.volume, 0), 100) / 100)
+                }
+                .frame(width: 130, height: 5)
                 Text("\(Int(player.volume.rounded()))%")
-                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .font(.body.weight(.semibold).monospacedDigit())
+                    .frame(width: 44, alignment: .trailing)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(.black.opacity(0.72), in: Capsule())
-            .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 1))
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
             .foregroundStyle(.white)
+            .floatingCapsule(overVideo: true)
             .allowsHitTesting(false)
             .transition(.opacity)
         }

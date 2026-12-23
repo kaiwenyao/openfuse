@@ -57,7 +57,7 @@ struct PlayerView: View {
 
             if player.showFolderList {
                 FolderListOverlay(player: player)
-                    .transition(.opacity)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
             }
 
             PlayerCacheHUD(player: player)
@@ -70,15 +70,8 @@ struct PlayerView: View {
                 PlayerVolumeHUD(player: player)
                     .padding(.bottom, 132)
                 if let notice = player.subtitleDelayNotice {
-                    Text(notice)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.black.opacity(0.72), in: Capsule())
-                        .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 1))
+                    PlayerNotice(text: notice)
                         .padding(.bottom, 14)
-                        .allowsHitTesting(false)
                 }
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: player.showVolumeHUD)
@@ -86,12 +79,7 @@ struct PlayerView: View {
             if let status = player.statusMessage {
                 VStack {
                     Spacer()
-                    Text(status)
-                        .font(.system(size: 12, weight: .medium))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.black.opacity(0.7), in: Capsule())
-                        .foregroundStyle(.white)
+                    PlayerNotice(text: status)
                         .padding(.bottom, 120)
                 }
                 .allowsHitTesting(false)
@@ -101,7 +89,7 @@ struct PlayerView: View {
             // AppKit-drawn menu labels stay white on the black surface. Without
             // it the subtitle / audio / speed menus are invisible in the
             // default light theme.
-            PlayerChromeHost()
+            PlayerChromeHost(controlsVisible: player.showControls)
                 .frame(width: 1, height: 1)
                 .opacity(0.001)
                 .allowsHitTesting(false)
@@ -110,6 +98,7 @@ struct PlayerView: View {
         .preferredColorScheme(.dark)
         .tint(.white)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: player.showControls)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: player.showFolderList)
         // Every one of these states was drawn and never spoken.
         .onChange(of: player.isBuffering) { _, value in
             if value { AccessibilityAnnouncer.announce("缓冲中") }
@@ -336,15 +325,21 @@ extension PlayerKeyModifiers {
     }
 }
 
-/// Control overlay. Split out of `PlayerView` so the 10 Hz playhead updates
-/// only invalidate the scrubber (`PlaybackClock`) instead of this whole
-/// hierarchy.
-///
-/// The chrome is a compact floating panel in the QuickTime style: a two-row
-/// panel near the top centre of the video, draggable by its blank surface,
-/// with the title bar reduced to the work name and season/episode. It only
-/// hit-tests the controls it actually draws; the rest of the video canvas
-/// keeps receiving interactions.
+/// Short text that fades in over the picture: subtitle offset, status lines.
+private struct PlayerNotice: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.body.weight(.medium))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .floatingCapsule(overVideo: true)
+            .allowsHitTesting(false)
+    }
+}
+
 /// Shared treatment for the panel's icon-only buttons.
 ///
 /// The panel floats over arbitrary video, so a bare 26pt glyph gave no
@@ -356,22 +351,18 @@ extension PlayerKeyModifiers {
 /// The minimum target is 34pt, above the 24pt WCAG 2.5.8 floor, while the glyph
 /// keeps its designed size.
 struct PlayerIconButtonStyle: ButtonStyle {
-    /// Fill shown when the pointer is not over the button. The title-bar
-    /// buttons need a resting circle to read as tappable at all; the transport
-    /// row prefers to stay invisible until hovered.
-    var restingFill: Double = 0
     var minimumTarget: CGFloat = 34
 
     func makeBody(configuration: Configuration) -> some View {
-        Content(configuration: configuration, restingFill: restingFill, minimumTarget: minimumTarget)
+        Content(configuration: configuration, minimumTarget: minimumTarget)
     }
 
     private struct Content: View {
         let configuration: Configuration
-        let restingFill: Double
         let minimumTarget: CGFloat
 
         @Environment(\.isFocused) private var isFocused
+        @Environment(\.isEnabled) private var isEnabled
         @State private var hovering = false
 
         var body: some View {
@@ -380,7 +371,7 @@ struct PlayerIconButtonStyle: ButtonStyle {
                 .background {
                     Circle().fill(
                         Color.white.opacity(
-                            configuration.isPressed ? 0.24 : (hovering ? 0.16 : restingFill)
+                            configuration.isPressed ? 0.24 : (hovering ? 0.16 : 0)
                         )
                     )
                 }
@@ -389,14 +380,22 @@ struct PlayerIconButtonStyle: ButtonStyle {
                         Circle().stroke(Theme.accent, lineWidth: 2)
                     }
                 }
+                .opacity(isEnabled ? 1 : 0.35)
                 .contentShape(Circle())
-                .onHover { hovering = $0 }
+                .onHover { hovering = $0 && isEnabled }
                 .animation(.easeOut(duration: 0.12), value: hovering)
                 .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
         }
     }
 }
 
+/// Control overlay. Split out of `PlayerView` so the 10 Hz playhead updates
+/// only invalidate the scrubber (`PlaybackClock`) instead of this whole
+/// hierarchy.
+///
+/// A compact glass panel near the top centre of the video, draggable by its
+/// grabber, under a title row that sits directly on the picture. Only the
+/// controls it draws take clicks; the rest of the canvas stays interactive.
 struct PlayerChrome: View {
     @ObservedObject var player: PlayerModel
     @State private var scrubValue: Double?
@@ -406,7 +405,6 @@ struct PlayerChrome: View {
     @State private var panelSize: CGSize = .zero
     @State private var draggingPanel = false
     @State private var dragStartOffset: CGSize = .zero
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         GeometryReader { proxy in
@@ -431,6 +429,22 @@ struct PlayerChrome: View {
             let previewBelow = FloatingPanelMath.previewOpensDownward(panelOriginY: panelOrigin.y)
 
             ZStack(alignment: .top) {
+                // The title row has no surface of its own, so the picture is
+                // darkened behind it.
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(0.72), location: 0),
+                        .init(color: .black.opacity(0.58), location: 0.45),
+                        .init(color: .clear, location: 1),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 150)
+                .frame(maxWidth: .infinity)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+
                 topBar(compact: compact)
                     .frame(maxWidth: 560)
                     .padding(.horizontal, compact ? 8 : 18)
@@ -593,27 +607,24 @@ struct PlayerChrome: View {
                 }
             } label: {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 13, weight: .bold))
-                    .frame(width: 28, height: 28)
-                    .contentShape(Circle())
+                    .font(.system(size: 14, weight: .semibold))
             }
-            .buttonStyle(PlayerIconButtonStyle(restingFill: 0.10))
+            .buttonStyle(PlayerIconButtonStyle())
+            .floatingCapsule(overVideo: true)
             .help("返回来源（保存播放位置）")
             .accessibilityLabel("返回来源")
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(player.heading.title)
-                    .font(.system(size: compact ? 12 : 13, weight: .semibold))
+                    .font(.system(size: compact ? 13 : 15, weight: .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .shadow(color: .black.opacity(0.65), radius: 2, y: 1)
                 if let detail = player.heading.detail {
                     Text(detail)
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.72))
+                        .foregroundStyle(.white.opacity(0.85))
                         .lineLimit(1)
-                        .shadow(color: .black.opacity(0.65), radius: 2, y: 1)
                 }
             }
 
@@ -623,32 +634,15 @@ struct PlayerChrome: View {
                 player.showControlsTemporarily()
                 showInfo = true
             } label: {
-                Image(systemName: "info.circle")
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(width: 28, height: 28)
-                    .contentShape(Circle())
+                Image(systemName: "info")
+                    .font(.system(size: 14, weight: .semibold))
             }
-            .buttonStyle(PlayerIconButtonStyle(restingFill: 0.10))
+            .buttonStyle(PlayerIconButtonStyle())
+            .floatingCapsule(overVideo: true)
             .help("播放信息")
             .accessibilityLabel("播放信息")
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 7)
-        .background {
-            // The floating panel already swaps to an opaque surface under
-            // Reduce Transparency; the title bar directly above it did not, so
-            // users who disable transparency still got a blurred capsule with
-            // white 10pt secondary text over bright video.
-            if reduceTransparency {
-                Capsule().fill(Color(white: 0.075).opacity(0.985))
-            } else {
-                ZStack {
-                    Capsule().fill(.ultraThinMaterial)
-                    Capsule().fill(.black.opacity(0.52))
-                }
-            }
-        }
-        .overlay(Capsule().stroke(.white.opacity(0.10), lineWidth: 0.8))
+        .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
         .onHover { player.setChromeHold("titlebar-hover", $0) }
     }
 
@@ -684,13 +678,8 @@ struct PlayerChrome: View {
         .padding(.horizontal, compact ? 10 : 14)
         .padding(.top, compact ? 8 : 11)
         .padding(.bottom, compact ? 8 : 10)
-        .background {
-            PlayerPanelSurface(
-                cornerRadius: compact ? 15 : 18,
-                reduceTransparency: reduceTransparency || ProcessInfo.processInfo.environment["OPENFUSE_REDUCE_TRANSPARENCY"] == "1"
-            )
-            .contentShape(RoundedRectangle(cornerRadius: compact ? 15 : 18, style: .continuous))
-        }
+        .contentShape(RoundedRectangle(cornerRadius: compact ? 18 : 24, style: .continuous))
+        .floatingSurface(cornerRadius: compact ? 18 : 24, overVideo: true)
         .overlay(alignment: .top) {
             // Drag only by the blank strip above the transport row. Putting the
             // gesture on the whole panel background also fired while dragging
@@ -699,8 +688,8 @@ struct PlayerChrome: View {
             ZStack(alignment: .top) {
                 Color.clear
                 Capsule()
-                    .fill(.white.opacity(0.16))
-                    .frame(width: 28, height: 3)
+                    .fill(.white.opacity(0.28))
+                    .frame(width: 32, height: 4)
                     .padding(.top, 3.5)
             }
             .frame(maxWidth: .infinity)
@@ -748,31 +737,29 @@ struct PlayerChrome: View {
 
     private func firstRow(compact: Bool, roomy: Bool, previewBelow: Bool) -> some View {
         ZStack {
-            centerTransport(compact: compact)
-            if compact {
-                HStack(spacing: 8) {
-                    subtitleButton(compact: true, previewBelow: previewBelow)
-                    Spacer(minLength: 0)
-                    moreMenu(compact: true, previewBelow: previewBelow)
-                }
-            } else {
-                HStack(spacing: 0) {
+            centerTransport(compact: compact, roomy: roomy)
+            HStack(spacing: 0) {
+                if compact {
+                    subtitleButton(previewBelow: previewBelow)
+                } else {
                     VolumeControl(player: player, compact: !roomy)
-                    Spacer(minLength: 6)
-                    HStack(spacing: 8) {
+                }
+                Spacer(minLength: 0)
+                // Icon-only: labels here used to run underneath the transport
+                // buttons. The current subtitle is in the tooltip and popover.
+                HStack(spacing: roomy ? 2 : 0) {
+                    if !compact {
                         Button { player.toggleFolderList() } label: {
-                            Image(systemName: "list.bullet.rectangle")
-                                .font(.system(size: 14, weight: .medium))
-                                .frame(width: 24, height: 24)
-                                .contentShape(Rectangle())
+                            Image(systemName: "list.bullet")
+                                .font(.system(size: 15, weight: .medium))
                         }
-                        .buttonStyle(PlayerIconButtonStyle(minimumTarget: 34))
+                        .buttonStyle(PlayerIconButtonStyle(minimumTarget: roomy ? 34 : 30))
                         .help("同文件夹选集")
                         .accessibilityLabel("同文件夹选集")
                         .disabled(player.folderVideos.isEmpty)
-                        subtitleButton(compact: false, previewBelow: previewBelow)
-                        moreMenu(compact: false, previewBelow: previewBelow)
+                        subtitleButton(previewBelow: previewBelow)
                     }
+                    moreMenu
                 }
             }
         }
@@ -780,89 +767,66 @@ struct PlayerChrome: View {
         .frame(height: compact ? 38 : 42)
     }
 
-    private func centerTransport(compact: Bool) -> some View {
-        HStack(spacing: compact ? 10 : 14) {
-            Button { player.playPreviousEpisode() } label: {
-                Image(systemName: "backward.end")
-                    .font(.system(size: compact ? 13 : 15, weight: .medium))
-                    .frame(width: 26, height: 26)
-                    .contentShape(Rectangle())
+    private func centerTransport(compact: Bool, roomy: Bool) -> some View {
+        HStack(spacing: roomy ? 10 : 4) {
+            transportButton("上一集", help: "上一集（⇧←）", symbol: "backward.end.fill", size: compact ? 13 : 15) {
+                player.playPreviousEpisode()
             }
-            .buttonStyle(PlayerIconButtonStyle(minimumTarget: 34))
-            .help("上一集（⇧←）")
-            .accessibilityLabel("上一集")
             .disabled(!player.canPlayPreviousEpisode)
 
-            Button { player.skip(-10) } label: {
-                Image(systemName: "gobackward.10")
-                    .font(.system(size: compact ? 15 : 17, weight: .medium))
-                    .frame(width: 26, height: 26)
-                    .contentShape(Rectangle())
+            transportButton("快退 10 秒", help: "快退 10 秒（←）", symbol: "gobackward.10", size: compact ? 17 : 19) {
+                player.skip(-10)
             }
-            .buttonStyle(PlayerIconButtonStyle(minimumTarget: 34))
-            .help("快退 10 秒")
-            .accessibilityLabel("快退 10 秒")
 
             Button { player.togglePlayPause() } label: {
                 Image(systemName: player.isPaused ? "play.fill" : "pause.fill")
-                    .font(.system(size: compact ? 15 : 17, weight: .bold))
-                    .frame(width: compact ? 38 : 42, height: compact ? 38 : 42)
-                    .background(.white.opacity(0.94), in: Circle())
-                    .foregroundStyle(.black)
-                    .contentShape(Circle())
+                    .font(.system(size: compact ? 24 : 28, weight: .semibold))
+                    .contentTransition(.symbolEffect(.replace))
             }
-            .buttonStyle(.plain)
-            .help(player.isPaused ? "播放" : "暂停")
+            .buttonStyle(PlayerIconButtonStyle(minimumTarget: compact ? 38 : 42))
+            .help(player.isPaused ? "播放（空格）" : "暂停（空格）")
             .accessibilityLabel(player.isPaused ? "播放" : "暂停")
 
-            Button { player.skip(10) } label: {
-                Image(systemName: "goforward.10")
-                    .font(.system(size: compact ? 15 : 17, weight: .medium))
-                    .frame(width: 26, height: 26)
-                    .contentShape(Rectangle())
+            transportButton("快进 10 秒", help: "快进 10 秒（→）", symbol: "goforward.10", size: compact ? 17 : 19) {
+                player.skip(10)
             }
-            .buttonStyle(PlayerIconButtonStyle(minimumTarget: 34))
-            .help("快进 10 秒")
-            .accessibilityLabel("快进 10 秒")
 
-            Button { player.playNextEpisode() } label: {
-                Image(systemName: "forward.end")
-                    .font(.system(size: compact ? 13 : 15, weight: .medium))
-                    .frame(width: 26, height: 26)
-                    .contentShape(Rectangle())
+            transportButton("下一集", help: "下一集（⇧→）", symbol: "forward.end.fill", size: compact ? 13 : 15) {
+                player.playNextEpisode()
             }
-            .buttonStyle(PlayerIconButtonStyle(minimumTarget: 34))
-            .help("下一集（⇧→）")
-            .accessibilityLabel("下一集")
             .disabled(!player.canPlayNextEpisode)
         }
     }
 
-    private func subtitleButton(compact: Bool, previewBelow: Bool) -> some View {
+    private func transportButton(
+        _ title: String,
+        help: String,
+        symbol: String,
+        size: CGFloat,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: .medium))
+        }
+        .buttonStyle(PlayerIconButtonStyle())
+        .help(help)
+        .accessibilityLabel(title)
+    }
+
+    private func subtitleButton(previewBelow: Bool) -> some View {
         Button {
             player.showControlsTemporarily()
             showSubtitleMenu.toggle()
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "captions.bubble")
-                    .font(.system(size: 12.5, weight: .semibold))
-                Text(subtitleButtonLabel ?? "字幕")
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 7, weight: .bold))
-                    .opacity(compact ? 0 : 0.7)
-            }
-            .padding(.horizontal, compact ? 6 : 8)
-            .padding(.vertical, 5)
-            .background(.white.opacity(showSubtitleMenu ? 0.18 : 0.09), in: Capsule())
-            .contentShape(Capsule())
+            Image(systemName: player.selectedSubtitleID == nil ? "captions.bubble" : "captions.bubble.fill")
+                .font(.system(size: 15, weight: .medium))
         }
-        .buttonStyle(.plain)
-        .help("字幕与字幕偏移")
+        .buttonStyle(PlayerIconButtonStyle(minimumTarget: 32))
+        .help("字幕：\(selectedSubtitleName ?? "关闭")")
         .accessibilityLabel("字幕菜单")
-        .popover(isPresented: $showSubtitleMenu, arrowEdge: previewBelow ? .top : .bottom) {
+        .accessibilityValue(selectedSubtitleName ?? "关闭")
+        .popover(isPresented: $showSubtitleMenu, arrowEdge: previewBelow ? .bottom : .top) {
             subtitleMenuContent
         }
         .onAppear {
@@ -873,7 +837,7 @@ struct PlayerChrome: View {
         }
     }
 
-    private func moreMenu(compact: Bool, previewBelow: Bool) -> some View {
+    private var moreMenu: some View {
         Menu {
             Menu("音量") {
                 Button("增大 5%") { player.adjustVolume(by: 5) }
@@ -952,37 +916,25 @@ struct PlayerChrome: View {
                 Label("全屏", systemImage: "arrow.up.left.and.arrow.down.right")
             }
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "ellipsis.circle")
-                    .font(.system(size: 14, weight: .medium))
-                if !compact {
-                    Text("更多")
-                        .font(.system(size: 11, weight: .medium))
-                }
-            }
-            .foregroundStyle(.white)
-            .contentShape(Rectangle())
+            Image(systemName: "ellipsis")
+                .font(.system(size: 16, weight: .semibold))
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(PlayerIconButtonStyle(minimumTarget: 32))
         .fixedSize()
         .help("音轨、速度、输出与播放信息")
         .accessibilityLabel("更多播放选项")
     }
 
     private var subtitleMenuContent: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("字幕")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.secondary)
-                .padding(.horizontal, 10)
-                .padding(.top, 4)
-                .padding(.bottom, 2)
+        VStack(alignment: .leading, spacing: 0) {
+            subtitleMenuHeader("字幕")
             SubtitleMenuRow(
                 title: "关闭字幕",
                 selected: player.selectedSubtitleID == nil,
                 action: { player.selectSubtitle(nil) }
             )
-            Divider().padding(.vertical, 3)
             ForEach(player.subtitleTracks) { track in
                 SubtitleMenuRow(
                     title: track.displayName,
@@ -990,12 +942,8 @@ struct PlayerChrome: View {
                     action: { player.selectSubtitle(track) }
                 )
             }
-            Divider().padding(.vertical, 3)
-            Text("字幕偏移：\(player.subtitleDelaySummary)")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.secondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
+            Divider().padding(.horizontal, 10).padding(.vertical, 6)
+            subtitleMenuHeader("字幕偏移：\(player.subtitleDelaySummary)")
             SubtitleMenuRow(
                 title: "提前 0.1 秒",
                 selected: false,
@@ -1021,28 +969,22 @@ struct PlayerChrome: View {
                 action: { player.resetSubtitleDelay() }
             )
         }
-        .buttonStyle(.plain)
-        .font(.system(size: 12))
-        .padding(10)
-        .frame(width: 260)
+        .padding(6)
+        .frame(width: 270)
+    }
+
+    private func subtitleMenuHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(Theme.secondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var selectedSubtitleName: String? {
         guard let id = player.selectedSubtitleID else { return nil }
         return player.subtitleTracks.first(where: { $0.id == id })?.displayName
-    }
-
-    /// "中文（简体）(ASS)" is too wide for the panel; the button only needs the
-    /// language, while the full label stays in the popover and info sheet.
-    private var subtitleButtonLabel: String? {
-        guard let name = selectedSubtitleName else { return nil }
-        for marker in [" (", "(", " · "] {
-            if let range = name.range(of: marker) {
-                let short = name[..<range.lowerBound].trimmingCharacters(in: .whitespaces)
-                if !short.isEmpty { return String(short.prefix(10)) }
-            }
-        }
-        return name
     }
 
 }
@@ -1121,55 +1063,6 @@ private struct ChromeFocusMonitor: NSViewRepresentable {
     }
 }
 
-/// Opaque fallback when Reduce Transparency is on, system glass on macOS 26+,
-/// and NSVisualEffectView's within-window blend on the macOS 14/15 deployment
-/// targets. The panel only occupies its drawn area, so the video surface keeps
-/// its own hit testing everywhere else.
-private struct PlayerPanelSurface: View {
-    let cornerRadius: CGFloat
-    let reduceTransparency: Bool
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        Group {
-            if reduceTransparency {
-                shape.fill(Color(white: 0.075).opacity(0.985))
-            } else {
-                if #available(macOS 26.0, *) {
-                    shape
-                        .fill(.clear)
-                        .glassEffect(.regular, in: shape)
-                        .overlay(shape.fill(.black.opacity(0.18)))
-                } else {
-                    VisualEffectBackground(material: .hudWindow, blendingMode: .withinWindow)
-                        .clipShape(shape)
-                }
-            }
-        }
-        .overlay(shape.stroke(.white.opacity(0.14), lineWidth: 0.8))
-        .shadow(color: .black.opacity(0.40), radius: 18, y: 8)
-    }
-}
-
-private struct VisualEffectBackground: NSViewRepresentable {
-    var material: NSVisualEffectView.Material
-    var blendingMode: NSVisualEffectView.BlendingMode
-
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = material
-        view.blendingMode = blendingMode
-        view.state = .active
-        view.isEmphasized = true
-        return view
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        nsView.material = material
-        nsView.blendingMode = blendingMode
-    }
-}
-
 private struct PanelSizeKey: PreferenceKey {
     static var defaultValue: CGSize = .zero
     static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
@@ -1184,14 +1077,13 @@ private struct PlaybackInfoSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("播放信息")
-                    .font(.system(size: 17, weight: .semibold))
-                Spacer()
-                Button("关闭") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-            }
+        SheetScaffold(
+            title: "播放信息",
+            subtitle: player.playbackFileName,
+            systemImage: "info.circle",
+            width: 640
+        ) {
+            VStack(alignment: .leading, spacing: 14) {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
                 row("标题", player.title)
                 row("作品", player.heading.title)
@@ -1220,11 +1112,10 @@ private struct PlaybackInfoSheet: View {
                 }
                 row("缓存", player.isNetworkSource ? byteString(player.cacheBytes) : "本地文件")
             }
-            .font(.system(size: 11.5))
+            .font(.callout)
 
             Text("会话日志")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.secondary)
+                .font(.headline)
             ScrollView {
                 Text(player.logs.suffix(160).joined(separator: "\n"))
                     .font(.system(size: 11, design: .monospaced))
@@ -1232,11 +1123,16 @@ private struct PlaybackInfoSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
             }
-            .background(Theme.elevated.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+            .frame(height: 170)
+            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .artworkEdge(cornerRadius: 10)
+            }
+            .padding(.horizontal, 24)
+        } footer: {
+            Spacer()
+            Button("关闭") { dismiss() }
+                .keyboardShortcut(.cancelAction)
         }
-        .padding(20)
-        .frame(width: 640, height: 480)
-        .background(Theme.background)
     }
 
     @ViewBuilder
@@ -1260,19 +1156,6 @@ private struct PlaybackInfoSheet: View {
         return player.subtitleTracks.first(where: { $0.id == id })?.displayName
     }
 
-    /// "中文（简体）(ASS)" is too wide for the panel; the button only needs the
-    /// language, while the full label stays in the popover and info sheet.
-    private var subtitleButtonLabel: String? {
-        guard let name = selectedSubtitleName else { return nil }
-        for marker in [" (", "(", " · "] {
-            if let range = name.range(of: marker) {
-                let short = name[..<range.lowerBound].trimmingCharacters(in: .whitespaces)
-                if !short.isEmpty { return String(short.prefix(10)) }
-            }
-        }
-        return name
-    }
-
     private func byteString(_ size: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
     }
@@ -1286,25 +1169,27 @@ private struct SubtitleMenuRow: View {
     let action: () -> Void
     @State private var hovering = false
 
+    private var highlighted: Bool { hovering && !disabled }
+
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .opacity(selected ? 1 : 0)
+                    .frame(width: 14)
                 Text(title)
-                    .foregroundStyle(disabled ? Theme.secondary.opacity(0.45) : Theme.text)
                     .lineLimit(1)
-                Spacer(minLength: 8)
-                if selected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Theme.accent)
-                }
+                Spacer(minLength: 0)
             }
+            .font(.body)
+            .foregroundStyle(highlighted ? .white : (disabled ? Theme.secondary.opacity(0.45) : Theme.text))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
             .background(
-                hovering && !disabled ? Theme.accent.opacity(0.24) : Color.clear,
-                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                highlighted ? Theme.accentFill : Color.clear,
+                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
             )
             .contentShape(Rectangle())
         }
@@ -1329,37 +1214,38 @@ private struct SubtitleDelaySheet: View {
     @FocusState private var inputFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("字幕时间偏移")
-                .font(.system(size: 16, weight: .semibold))
-            Text("正数让字幕延后，负数让字幕提前。当前：\(player.subtitleDelaySummary)")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-            Text("支持 -1、−1、1,5、延后 2 秒、提前 0.1 秒。")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-            TextField("例如 1.5、-1 或 提前 0.1 秒", text: $player.subtitleDelayInput)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 280)
-                .focused($inputFocused)
-                .accessibilityLabel("字幕偏移秒数")
-                .onSubmit(apply)
-            if let error {
-                Text(error)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.danger)
+        SheetScaffold(
+            title: "字幕时间偏移",
+            subtitle: "正数让字幕延后，负数让字幕提前。当前：\(player.subtitleDelaySummary)",
+            systemImage: "captions.bubble",
+            width: 420
+        ) {
+            VStack(alignment: .leading, spacing: 8) {
+                TextField("例如 1.5、-1 或 提前 0.1 秒", text: $player.subtitleDelayInput)
+                    .textFieldStyle(.roundedBorder)
+                    .controlSize(.large)
+                    .focused($inputFocused)
+                    .accessibilityLabel("字幕偏移秒数")
+                    .onSubmit(apply)
+                Text("支持 -1、−1、1,5、延后 2 秒、提前 0.1 秒。")
+                    .font(.callout)
+                    .foregroundStyle(Theme.secondary)
+                if let error {
+                    Text(error)
+                        .font(.callout)
+                        .foregroundStyle(Theme.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            HStack {
-                Spacer()
-                Button("取消") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("应用", action: apply)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(player.selectedSubtitleID == nil)
-            }
+            .padding(.horizontal, 24)
+        } footer: {
+            Spacer()
+            Button("取消") { dismiss() }
+                .keyboardShortcut(.cancelAction)
+            Button("应用", action: apply)
+                .keyboardShortcut(.defaultAction)
+                .disabled(player.selectedSubtitleID == nil)
         }
-        .padding(20)
-        .frame(width: 360)
         .onAppear { inputFocused = true }
     }
 
@@ -1373,59 +1259,62 @@ private struct SubtitleDelaySheet: View {
 }
 
 
+/// Episode list docked to the trailing edge, so the picture stays visible while
+/// choosing.
 private struct FolderListOverlay: View {
     @ObservedObject var player: PlayerModel
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.35)
+        ZStack(alignment: .trailing) {
+            Color.black.opacity(0.2)
                 .ignoresSafeArea()
                 .onTapGesture { player.showFolderList = false }
 
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
-                    Image(systemName: "list.bullet.rectangle")
-                        .font(.system(size: 14, weight: .semibold))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("同文件夹视频")
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.title3.weight(.semibold))
+                            .accessibilityAddTraits(.isHeader)
                         Text(player.folderLabel.isEmpty ? "\(player.folderVideos.count) 个视频" : player.folderLabel)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.white.opacity(0.55))
+                            .font(.callout)
+                            .foregroundStyle(.white.opacity(0.75))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                     }
-                    Spacer()
+                    Spacer(minLength: 8)
                     Button { player.showFolderList = false } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 12, weight: .bold))
-                            .frame(width: 26, height: 26)
-                            .background(.white.opacity(0.12), in: Circle())
+                            .font(.system(size: 13, weight: .semibold))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlayerIconButtonStyle(minimumTarget: 30))
                     .help("关闭列表")
                     .accessibilityLabel("关闭同文件夹列表")
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .foregroundStyle(.white)
-
-                Divider().overlay(.white.opacity(0.12))
+                .padding(.leading, 18)
+                .padding(.trailing, 12)
+                .padding(.top, 14)
+                .padding(.bottom, 10)
 
                 if player.folderVideos.isEmpty {
-                    Spacer()
-                    Text("这个文件夹没有可播放的视频")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.55))
-                    Spacer()
+                    ContentUnavailableView("这个文件夹没有可播放的视频", systemImage: "film")
                 } else {
                     ScrollViewReader { proxy in
                         ScrollView {
-                            LazyVStack(spacing: 0) {
+                            LazyVStack(spacing: 2) {
                                 ForEach(player.folderVideos) { video in
-                                    row(video)
-                                        .id(video.id)
-                                    Divider().overlay(.white.opacity(0.08))
+                                    FolderVideoRow(
+                                        video: video,
+                                        isCurrent: video.id == player.currentFolderVideoID
+                                    ) {
+                                        player.showFolderList = false
+                                        player.onSelectFolderVideo?(video)
+                                    }
+                                    .id(video.id)
                                 }
                             }
+                            .padding(.horizontal, 8)
+                            .padding(.bottom, 10)
                         }
                         .onAppear {
                             if let id = player.currentFolderVideoID {
@@ -1435,62 +1324,57 @@ private struct FolderListOverlay: View {
                     }
                 }
             }
-            .frame(width: 470, height: 520)
-            .background(.black.opacity(0.92))
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(.white.opacity(0.16), lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.5), radius: 18, y: 8)
+            .foregroundStyle(.white)
+            .frame(maxWidth: 360, maxHeight: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .floatingSurface(cornerRadius: 22, overVideo: true)
+            .padding(14)
         }
-        .transition(.opacity)
     }
+}
 
-    private func row(_ video: FolderVideo) -> some View {
-        let isCurrent = video.id == player.currentFolderVideoID
-        return Button {
-            player.showFolderList = false
-            player.onSelectFolderVideo?(video)
-        } label: {
-            HStack(spacing: 10) {
+private struct FolderVideoRow: View {
+    let video: FolderVideo
+    let isCurrent: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
                 if let thumbnail = video.thumbnailURL, let url = URL(string: thumbnail) {
-                    RemoteImage(url: url, maxPixelSize: 256) {
-                        RoundedRectangle(cornerRadius: 5).fill(.white.opacity(0.10))
+                    ArtworkBox(aspect: 16 / 9, cornerRadius: 7) {
+                        RemoteImage(url: url, maxPixelSize: 256) { Color.white.opacity(0.10) }
                     }
-                    .frame(width: 64, height: 36)
-                    .clipShape(RoundedRectangle(cornerRadius: 5))
-                    .overlay(alignment: .topLeading) {
-                        if isCurrent {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(Theme.accent)
-                                .padding(2)
-                        }
-                    }
-                } else {
-                    Image(systemName: isCurrent ? "checkmark.circle.fill" : "play.circle")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(isCurrent ? Theme.accent : .white.opacity(0.55))
-                        .frame(width: 18)
+                    .frame(width: 96)
                 }
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(video.rowTitle)
-                        .font(.system(size: 13, weight: isCurrent ? .semibold : .medium))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
+                        .font(.body.weight(isCurrent ? .semibold : .medium))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
                     Text(video.subtitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.55))
+                        .font(.callout)
+                        .foregroundStyle(.white.opacity(0.75))
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
+                if isCurrent {
+                    Image(systemName: "waveform")
+                        .font(.system(size: 14, weight: .semibold))
+                        .accessibilityLabel("正在播放")
+                }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                .white.opacity(isCurrent ? 0.20 : (hovering ? 0.10 : 0)),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
             .contentShape(Rectangle())
-            .background(isCurrent ? Theme.accent.opacity(0.12) : Color.clear)
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 }

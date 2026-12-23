@@ -23,6 +23,14 @@ APP="build/OpenFuse.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp ".build/$CONFIG/OpenFuse" "$APP/Contents/MacOS/OpenFuse"
+# SwiftPM stamps the deployment target (14.0) as the linked SDK, and AppKit picks
+# the control design from that stamp: without this the app runs in the pre-26
+# compatibility look and never gets Liquid Glass. The minimum system stays 14.0.
+SDK_VERSION=$(xcrun --sdk macosx --show-sdk-version)
+vtool -set-build-version macos 14.0 "$SDK_VERSION" -replace \
+  -output "$APP/Contents/MacOS/OpenFuse.stamped" "$APP/Contents/MacOS/OpenFuse" 2>/dev/null
+mv "$APP/Contents/MacOS/OpenFuse.stamped" "$APP/Contents/MacOS/OpenFuse"
+chmod +x "$APP/Contents/MacOS/OpenFuse"
 cp Scripts/Info.plist "$APP/Contents/Info.plist"
 cp Scripts/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)

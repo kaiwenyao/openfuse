@@ -53,10 +53,13 @@ luma() {
     -f null - 2>&1 | sed -n 's/.*YAVG=\([0-9.]*\).*/\1/p' | head -1
 }
 
-MENU_STRIP="600:200:300:1150"
+# List, subtitle and more buttons at the right end of the floating panel.
+MENU_STRIP="240:50:1500:232"
 LIGHT=$(luma "$OUT/light.png" "$MENU_STRIP")
 DARK=$(luma "$OUT/dark.png" "$MENU_STRIP")
-RESTORE=$(luma "$OUT/restore.png" "200:200:60:200")
+# The sidebar is a system material, which an offscreen capture leaves
+# transparent, so sample the page itself.
+RESTORE=$(luma "$OUT/restore.png" "200:200:1200:1200")
 
 echo "menu strip YAVG: light=$LIGHT dark=$DARK (expected >= 30 in both)"
 echo "home background YAVG after leaving player: $RESTORE (expected >= 120)"

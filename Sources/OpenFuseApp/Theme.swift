@@ -72,13 +72,13 @@ enum AppTheme: String, CaseIterable, Identifiable {
 /// 因此现有 `Theme.xxx` 静态引用无需感知外观即可正确换肤。
 enum Theme {
     static let background = palette(
-        .init(light: 0xF5F6F8, dark: 0x0B0D11),
+        ThemePalette.background,
         contrastLight: 0xFFFFFF,
         contrastDark: 0x000000
     )
     static let backgroundAlt = palette(ThemePalette.backgroundAlt)
     static let panel = palette(
-        .init(light: 0xFFFFFF, dark: 0x15181E),
+        ThemePalette.panel,
         contrastLight: 0xFFFFFF,
         contrastDark: 0x000000
     )
@@ -88,6 +88,9 @@ enum Theme {
     /// 明亮 `#0A5FB8` 压在 accent@14% 的 tint 上 4.73、elevated 上 5.34、
     /// backgroundAlt 上 5.39、白底 6.28；反白文字压在它上面 5.81。
     static let accent = palette(ThemePalette.accent, contrastLight: 0x08477F)
+    /// Fill of prominent system buttons. AppKit always draws their label white,
+    /// so this needs a darker value than `accent` in the dark theme.
+    static let accentFill = palette(ThemePalette.accentFill, contrastLight: 0x08477F, contrastDark: 0x08477F)
     /// 错误 / 警告。系统 `.red`（3.55）与 `.orange`（2.20）在明亮主题下是
     /// 全应用最弱的文字，而它们恰好是唯一提示「出错了」的字符串。
     static let danger = palette(ThemePalette.danger, contrastLight: 0x8C1D17)
@@ -95,12 +98,12 @@ enum Theme {
     /// 剧集/评分的暖色点缀。明亮下 `#8A5100` 在背景上 5.96、panel 上 6.45。
     static let warm = palette(ThemePalette.warm)
     static let text = palette(
-        .init(light: 0x111820, dark: 0xEDF2FA),
+        ThemePalette.text,
         contrastLight: 0x000000,
         contrastDark: 0xFFFFFF
     )
     static let secondary = palette(
-        .init(light: 0x5C6674, dark: 0x94A0B0),
+        ThemePalette.secondary,
         contrastLight: 0x2B323B,
         contrastDark: 0xD5DEEA
     )
@@ -205,25 +208,36 @@ struct CardHoverStyle: ViewModifier {
     private var reduceMotion: Bool { Theme.reduceMotion }
 
     func body(content: Content) -> some View {
-        let tint = row || reduceMotion
+        let lifted = !row && active && !reduceMotion
         content
             .background {
-                if active && tint {
-                    RoundedRectangle(cornerRadius: row ? 8 : 12, style: .continuous)
-                        .fill(Theme.accent.opacity(0.08))
+                if active && (row || reduceMotion) {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.primary.opacity(0.06))
                 }
             }
-            .scaleEffect(!row && active && !reduceMotion ? 1.02 : 1)
-            .shadow(
-                color: !row && active && !reduceMotion ? Color.black.opacity(0.18) : .clear,
-                radius: !row && active && !reduceMotion ? 12 : 0,
-                y: !row && active && !reduceMotion ? 6 : 0
-            )
+            .environment(\.cardIsHovered, active)
+            .scaleEffect(lifted ? 1.03 : 1)
+            .shadow(color: .black.opacity(lifted ? 0.24 : 0), radius: 14, y: 8)
+            // The lifted card must cover its neighbour, not slide under it.
+            .zIndex(lifted ? 1 : 0)
             .onHover { hovering = $0 }
             .onAppear {
                 if forced { hovering = true }
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hovering)
+            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.8), value: hovering)
+    }
+}
+
+private struct CardHoverKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Whether the pointer is on the enclosing `cardHover` card.
+    var cardIsHovered: Bool {
+        get { self[CardHoverKey.self] }
+        set { self[CardHoverKey.self] = newValue }
     }
 }
 

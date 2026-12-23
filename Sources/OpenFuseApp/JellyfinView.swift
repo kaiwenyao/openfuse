@@ -19,9 +19,7 @@ struct JellyfinBrowserView: View {
     private var currentParentID: String? { path.last?.id }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider().overlay(Theme.stroke)
+        Group {
             if let detailItemID {
                 JellyfinDetailPage(
                     source: source,
@@ -35,9 +33,16 @@ struct JellyfinBrowserView: View {
                 )
             } else {
                 content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.background.ignoresSafeArea())
             }
         }
-        .background(Theme.background.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if detailItemID == nil, path.count > 1 { pathBar }
+        }
+        .navigationTitle(detailItemID != nil ? "" : (path.last?.name ?? source.name))
+        .navigationSubtitle(detailItemID != nil || path.isEmpty ? "" : source.name)
+        .toolbar { toolbar }
         .onAppear {
             path = model.jellyfinPath(for: source)
             detailItemID = model.jellyfinDetailItemID(for: source)
@@ -52,8 +57,11 @@ struct JellyfinBrowserView: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 14) {
+    private var isAtRoot: Bool { detailItemID == nil && path.isEmpty }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
             Button {
                 if detailItemID != nil {
                     detailItemID = nil
@@ -65,103 +73,75 @@ struct JellyfinBrowserView: View {
                     path.removeLast()
                 }
             } label: {
-                Image(systemName: (detailItemID == nil && path.isEmpty) ? "xmark" : "chevron.left")
-                    .font(.system(size: 13, weight: .bold))
-                    .frame(width: 30, height: 30)
-                    .background(Theme.elevated, in: Circle())
+                Label(isAtRoot ? "关闭来源" : "返回上一级", systemImage: "chevron.left")
             }
-            .buttonStyle(.plain)
-            .help((detailItemID == nil && path.isEmpty) ? "关闭来源" : "返回上一级")
-            .accessibilityLabel((detailItemID == nil && path.isEmpty) ? "关闭来源" : "返回上一级")
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(source.name)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                HStack(spacing: 6) {
-                    Text(source.kind == "emby" ? "Emby 直连" : "Jellyfin 直连")
-                    Text("·")
-                    Text(source.baseURL.absoluteString)
-                }
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(Theme.secondary)
-                .lineLimit(1)
-            }
-
-            Spacer()
-
-            HStack(spacing: 4) {
-                Button(source.name) {
-                    detailItemID = nil
-                    path = []
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Theme.secondary)
-                ForEach(Array(path.enumerated()), id: \.element.id) { index, item in
-                    Text("/").foregroundStyle(Theme.secondary.opacity(0.6))
-                    Button(item.name) {
-                        detailItemID = nil
-                        path = Array(path.prefix(through: index))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(index == path.count - 1 ? Theme.text : Theme.secondary)
-                }
-            }
-            .font(.system(size: 12, weight: .medium))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Theme.panel, in: Capsule())
-            .lineLimit(1)
-
-            Button {
-                Task { await load() }
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(width: 30, height: 30)
-                    .background(Theme.elevated, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .help("刷新")
-            .accessibilityLabel("刷新内容")
+            .help(isAtRoot ? "关闭来源" : "返回上一级")
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 16)
+        if detailItemID == nil {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    Task { await load() }
+                } label: {
+                    Label("刷新内容", systemImage: "arrow.clockwise")
+                }
+                .help("刷新")
+                .disabled(isLoading)
+            }
+        }
+    }
+
+    private var pathBar: some View {
+        HStack(spacing: 5) {
+            pathSegment(source.name, isCurrent: false) { path = [] }
+            ForEach(Array(path.enumerated()), id: \.element.id) { index, item in
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(Theme.secondary)
+                    .accessibilityHidden(true)
+                pathSegment(item.name, isCurrent: index == path.count - 1) {
+                    path = Array(path.prefix(through: index))
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 30)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    private func pathSegment(_ title: String, isCurrent: Bool, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .buttonStyle(.plain)
+            .font(.callout)
+            .lineLimit(1)
+            .foregroundStyle(isCurrent ? Theme.text : Theme.secondary)
     }
 
     @ViewBuilder
     private var content: some View {
         if isLoading && entries.isEmpty {
-            Spacer()
-            ProgressView("正在读取 Jellyfin…")
+            ProgressView("正在读取 \(source.kind == "emby" ? "Emby" : "Jellyfin")…")
                 .foregroundStyle(Theme.secondary)
-            Spacer()
         } else if let errorMessage, entries.isEmpty {
-            Spacer()
-            VStack(spacing: 12) {
-                Image(systemName: "exclamationmark.triangle")
-                    .font(.system(size: 26))
-                    .foregroundStyle(Theme.secondary)
+            ContentUnavailableView {
+                Label("无法读取媒体库", systemImage: "wifi.exclamationmark")
+            } description: {
                 Text(errorMessage)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.secondary)
+            } actions: {
                 Button("重试") { Task { await load() } }
-                    .buttonStyle(.bordered)
+                    .secondaryActionStyle()
+                    .controlSize(.large)
             }
-            Spacer()
         } else if entries.isEmpty {
-            Spacer()
-            Text("这个媒体库是空的")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.secondary)
-            Spacer()
+            ContentUnavailableView("这个媒体库是空的", systemImage: "rectangle.stack")
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
                     let paths = entries.map(\.id)
-                    let columns = adaptiveColumnCount(width: jellyfinGridWidth, minimum: 190, spacing: 20)
+                    let columns = adaptiveColumnCount(width: jellyfinGridWidth, minimum: gridMinimum, spacing: Metrics.posterSpacing)
                     LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 190, maximum: 240), spacing: 20, alignment: .top)],
+                        columns: [GridItem(.adaptive(minimum: gridMinimum, maximum: gridMinimum + 50), spacing: Metrics.posterSpacing, alignment: .top)],
                         alignment: .leading,
                         spacing: 24
                     ) {
@@ -175,14 +155,15 @@ struct JellyfinBrowserView: View {
                                 }
                         }
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 18)
                     .background {
                         GeometryReader { geo in
                             Color.clear.preference(key: GridWidthKey.self, value: geo.size.width)
                         }
                     }
                     .onPreferenceChange(GridWidthKey.self) { jellyfinGridWidth = $0 }
+                    .padding(.horizontal, Metrics.pageInset)
+                    .padding(.top, 14)
+                    .padding(.bottom, 28)
                 }
             }
         }
@@ -198,6 +179,11 @@ struct JellyfinBrowserView: View {
         default:
             return 16.0 / 9.0
         }
+    }
+
+    /// Posters are narrower than landscape cards.
+    private var gridMinimum: CGFloat {
+        entries.allSatisfy { cardAspect($0) < 1 } ? Metrics.posterMinimum : 210
     }
 
     private func card(_ entry: JellyfinItem) -> some View {
@@ -217,67 +203,40 @@ struct JellyfinBrowserView: View {
             }
         } label: {
             VStack(alignment: .leading, spacing: 8) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Theme.elevated)
+                ArtworkBox(aspect: cardAspect(entry)) {
                     if let imageURL = model.jellyfinImageURL(
                         source: source,
                         item: entry,
                         maxWidth: entry.itemType == "Movie" || entry.itemType == "Series" ? 400 : 640
                     ) {
-                        RemoteImage(url: imageURL, maxPixelSize: 512) {
-                            placeholderIcon(entry)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipped()
+                        RemoteImage(url: imageURL, maxPixelSize: 512) { placeholder(entry) }
                     } else {
-                        placeholderIcon(entry)
+                        placeholder(entry)
                     }
                 }
-                .frame(maxWidth: .infinity)
-                .aspectRatio(cardAspect(entry), contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(alignment: .bottomLeading) {
-                    if entry.isPlayable {
-                        Text(entry.episodeLabel ?? (entry.productionYear.map(String.init) ?? "播放"))
-                            .font(.system(size: 11, weight: .bold))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(.black.opacity(0.55), in: Capsule())
-                            .foregroundStyle(.white)
-                            .padding(9)
-                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.name)
+                        .font(.headline)
+                        .foregroundStyle(Theme.text)
+                    Text(entry.subtitle)
+                        .font(.callout)
+                        .foregroundStyle(Theme.secondary)
                 }
-                .clipped()
-
-                Text(entry.name)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                    // Two lines are always reserved so a wrapping title keeps
-                    // the card the same height as the rest of its row.
-                    .lineLimit(2, reservesSpace: true)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(entry.subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.secondary)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                .lineLimit(1)
+                .padding(.horizontal, 2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
+        .help(entry.name)
         .buttonStyle(.plain)
         .cardHover(name: entry.name)
         .disabled(!entry.isFolder && !entry.isPlayable)
         .accessibilityLabel("\(entry.name) \(entry.subtitle)")
     }
 
-    @ViewBuilder
-    private func placeholderIcon(_ entry: JellyfinItem) -> some View {
-        Image(systemName: entry.isFolder ? "folder.fill" : "film.fill")
-            .font(.system(size: 28))
-            .foregroundStyle(Theme.secondary)
+    private func placeholder(_ entry: JellyfinItem) -> some View {
+        ArtworkPlaceholder(systemImage: entry.isFolder ? "folder" : "film")
     }
 
     private func load() async {
@@ -313,58 +272,54 @@ struct AddJellyfinSheet: View {
     @State private var cancelled = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(serverKind == "emby" ? "添加 Emby" : "添加 Jellyfin")
-                        .font(.system(size: 18, weight: .semibold))
-                    Text("登录令牌默认存入本机 Keychain；密码本身不会写入任何文件。")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("取消") {
-                    cancelled = true
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-            }
-
+        SheetScaffold(
+            title: serverKind == "emby" ? "添加 Emby" : "添加 Jellyfin",
+            subtitle: "密码只用于本次登录，不会写入任何文件。",
+            systemImage: "play.tv.fill",
+            width: 540
+        ) {
             Form {
-                Picker("类型", selection: $serverKind) {
-                    Text("Jellyfin").tag("jellyfin")
-                    Text("Emby").tag("emby")
+                Section {
+                    Picker("类型", selection: $serverKind) {
+                        Text("Jellyfin").tag("jellyfin")
+                        Text("Emby").tag("emby")
+                    }
+                    .pickerStyle(.segmented)
+                    TextField("名称", text: $name, prompt: Text(serverKind == "emby" ? "例如：家里 Emby" : "例如：家里 Jellyfin"))
+                    TextField("服务器地址", text: $url, prompt: Text(verbatim: "http://192.168.1.10:8096"))
+                        .textContentType(.URL)
+                    TextField("用户名", text: $username)
+                    SecureField("密码", text: $password)
                 }
-                .pickerStyle(.segmented)
-                TextField("名称", text: $name, prompt: Text(serverKind == "emby" ? "例如：家里 Emby" : "例如：家里 Jellyfin"))
-                TextField("服务器地址", text: $url, prompt: Text("http://192.168.1.10:8096"))
-                    .textContentType(.URL)
-                TextField("用户名", text: $username)
-                SecureField("密码", text: $password)
-                Toggle("仅本次会话（令牌不写入 Keychain）", isOn: $sessionOnly)
+                Section {
+                    Toggle(isOn: $sessionOnly) {
+                        Text("仅本次会话")
+                        Text("登录令牌不写入 Keychain，退出后需重新登录")
+                    }
+                }
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
+            .scrollDisabled(true)
+            .fixedSize(horizontal: false, vertical: true)
 
             CredentialForm.ErrorLine(message: errorMessage)
-
-            HStack {
-                Text("密码只用于本次登录；登录令牌保存在本机 Keychain，勾选「仅本次会话」则不保存。")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button {
-                    Task { await submit() }
-                } label: {
-                    CredentialForm.SubmitLabel(title: "登录并保存", busy: isBusy)
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(isBusy || url.isEmpty)
+                .padding(.horizontal, 24)
+        } footer: {
+            Spacer()
+            Button("取消") {
+                cancelled = true
+                dismiss()
             }
+            .keyboardShortcut(.cancelAction)
+            Button {
+                Task { await submit() }
+            } label: {
+                CredentialForm.SubmitLabel(title: "登录并保存", busy: isBusy)
+            }
+            .keyboardShortcut(.defaultAction)
+            .disabled(isBusy || url.isEmpty)
         }
-        .padding(22)
-        .frame(width: 560)
-        .background(Theme.background)
         .onAppear { scheduleAutofill() }
         .protectTypedCredentials(!url.isEmpty || !username.isEmpty || !password.isEmpty)
     }
