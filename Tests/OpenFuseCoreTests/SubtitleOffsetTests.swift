@@ -226,6 +226,56 @@ final class SubtitleOffsetTests: XCTestCase {
     }
 }
 
+final class SubtitleDriftTests: XCTestCase {
+    func testFactorsStretchAndShrinkTimestamps() {
+        // 25 fps timing on a 23.976 fps video: the line meant for minute 60 is
+        // stored about 2.5 minutes early and has to move later.
+        XCTAssertEqual(SubtitleDriftCorrection.from25To23976.factor, 1.042708, accuracy: 1e-6)
+        XCTAssertEqual(SubtitleDriftCorrection.from24To23976.factor, 1.001, accuracy: 1e-9)
+        XCTAssertEqual(
+            SubtitleDriftCorrection.from25To23976.factor * SubtitleDriftCorrection.from23976To25.factor,
+            1, accuracy: 1e-12
+        )
+        XCTAssertEqual(
+            SubtitleDriftCorrection.from24To23976.factor * SubtitleDriftCorrection.from23976To24.factor,
+            1, accuracy: 1e-12
+        )
+        XCTAssertEqual(SubtitleDriftCorrection.none.factor, 1)
+    }
+
+    func testOnlyExternalTextTracksAreCorrected() {
+        func track(_ source: SubtitleTrack.Source, _ format: SubtitleFormat) -> SubtitleTrack {
+            SubtitleTrack(id: "t", displayName: "t", language: nil, format: format, source: source)
+        }
+        XCTAssertTrue(track(.external, .srt).supportsDriftCorrection)
+        XCTAssertTrue(track(.server, .unknown).supportsDriftCorrection)
+        XCTAssertFalse(track(.embedded, .ass).supportsDriftCorrection)
+        XCTAssertFalse(track(.external, .sup).supportsDriftCorrection)
+        XCTAssertTrue(track(.embedded, .unknown).isReadWithVideo)
+    }
+
+    func testStoreKeepsDriftNextToLegacyOffsets() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("offset-drift-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try #"{"version":1,"offsets":{"m|t":-1.5}}"#.write(
+            to: dir.appendingPathComponent("subtitle-offsets.json"), atomically: true, encoding: .utf8
+        )
+        let store = try SubtitleOffsetStore(directory: dir)
+        XCTAssertEqual(store.offset(media: "m", track: "t"), -1.5)
+        XCTAssertEqual(store.drift(media: "m", track: "t"), .none)
+        store.setDrift(.from25To23976, media: "m", track: "t")
+
+        let reopened = try SubtitleOffsetStore(directory: dir)
+        XCTAssertEqual(reopened.offset(media: "m", track: "t"), -1.5)
+        XCTAssertEqual(reopened.drift(media: "m", track: "t"), .from25To23976)
+        XCTAssertEqual(reopened.drift(media: "m", track: "other"), .none)
+        reopened.setDrift(.none, media: "m", track: "t")
+        XCTAssertEqual(try SubtitleOffsetStore(directory: dir).drift(media: "m", track: "t"), .none)
+        XCTAssertEqual(try SubtitleOffsetStore(directory: dir).offset(media: "m", track: "t"), -1.5)
+    }
+}
+
 final class SubtitleCatalogQualityTests: XCTestCase {
     func testSidecarWithoutQualityStillMatches() {
         let match = SubtitleCatalog.matchSubtitleName(

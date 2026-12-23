@@ -63,6 +63,8 @@ public final class MPVEngine: @unchecked Sendable {
     /// Guards `tracks` and the track-list callback; refreshTracks can be called
     /// from the event loop and from the main thread.
     private let stateLock = NSLock()
+    private let lookbackLock = NSLock()
+    private var lookback = SubtitleLookback()
     private var stopped = false
     private var stopping = false
     private var eventExited = DispatchSemaphore(value: 0)
@@ -358,6 +360,7 @@ public final class MPVEngine: @unchecked Sendable {
     }
 
     public func load(url: URL, startAt: Double = 0) {
+        lookbackLock.withLock { lookback.didLoadFile() }
         commandAsync(["loadfile", url.isFileURL ? url.path : url.absoluteString, "replace"])
         if startAt > 0.2 {
             // Applied after file-loaded to avoid mpv dropping the seek during
@@ -378,6 +381,7 @@ public final class MPVEngine: @unchecked Sendable {
 
     public func seek(to seconds: Double, exact: Bool = true) {
         let clamped = max(0, seconds)
+        lookbackLock.withLock { lookback.didSeek(to: clamped) }
         commandAsync(["seek", String(format: "%.3f", clamped), exact ? "absolute+exact" : "absolute"])
     }
 
@@ -386,7 +390,11 @@ public final class MPVEngine: @unchecked Sendable {
     }
 
     public func setSubtitleTrack(id: Int64?) {
-        setProperty("sid", id.map(String.init) ?? "no")
+        let value = id.map(String.init) ?? "no"
+        if getPropertyString("sid") != value {
+            lookbackLock.withLock { lookback.didSwitchTrack() }
+        }
+        setProperty("sid", value)
     }
 
     public func addSubtitle(url: URL, select: Bool = false) {
@@ -404,7 +412,26 @@ public final class MPVEngine: @unchecked Sendable {
     }
 
     public func setSubtitleDelay(_ seconds: Double) {
+        lookbackLock.withLock { lookback.didSetDelay(seconds) }
         setProperty("sub-delay", String(format: "%.3f", seconds))
+    }
+
+    /// Multiplies subtitle timestamps (text subtitles only).
+    public func setSubtitleSpeed(_ factor: Double) {
+        setProperty("sub-speed", String(format: "%.6f", factor))
+    }
+
+    /// Unthrottled playhead; `snapshot.position` can lag while events queue.
+    public var timePosition: Double? {
+        guard !stopping, !stopped else { return nil }
+        return getPropertyString("time-pos").flatMap(Double.init)
+    }
+
+    /// True when the embedded subtitle lines due at `position` were never read,
+    /// so the current delay has no visible effect until an exact seek. Only
+    /// meaningful for tracks that are interleaved with the video.
+    public func subtitleNeedsResync(at position: Double) -> Bool {
+        lookbackLock.withLock { lookback.needsResync(at: position) }
     }
 
     public func setAudioChannels(_ layout: String) {

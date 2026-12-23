@@ -410,6 +410,10 @@ Esc → isFullScreen=false
 - `PlayerModel.selectSubtitle` 设置轨道后立即 `restoreSubtitleDelay`；`setSubtitleDelay` 在 mpv `sub-delay` 上即时生效并写回当前轨道。菜单显示“字幕偏移：延后 1.5 秒”，提供 ±0.1、输入、重置；输入面板同时显示方向说明；修改后 HUD 提示 1.4 s。
 - 证据：`Scripts/run-three-features.sh` 用 10.0 s cue 的样片验证 +1.5 → 12.0 s 可见、10.2 s 隐藏、-1.0 → 9.5 s 可见；AoT S03E13 简繁 ASS 分别保存 1.5/2.0，重开与来回切换保持。
 - 兼容内嵌/外挂 SRT/ASS：偏移只依赖 `sub-delay` 与稳定轨道 ID；重新打开/拖动不会重置。自动下一集是新 PlayerModel，读取下一集自己的键，无记录默认 0。
+- 内嵌字幕与画面交织存放，mpv 只认识上次跳转之后读到的字幕行。跳转或续播后再「延后」，所需的行在播放位置之前，从未读过，画面上就没有字幕（实测跳到 300 s 后设 +8 s，约 4.4 s 后才恢复；+60 s 要等 60 s）。`SubtitleLookback` 记录已读范围，不够时防抖 0.25 s 后在原位置做一次精确 seek（mpv 会按 `sub-delay` 往前读）；范围足够、提前方向和外挂文本字幕都不 seek。
+- 偏移始终跟随 mpv 实际显示的轨道（`syncSubtitleSelection`）；自动选轨完成前手动调过偏移，就固定在当前轨道。
+- 「越播越偏」用 mpv `sub-speed` 校正帧率差，只对外挂文本字幕开放：图形字幕不支持，内嵌字幕跳转时 mpv 不按它补读，会丢行。选择存在同一个 `subtitle-offsets.json` 的可选字段 `drifts`，旧文件照常读取。
+- 快捷键：`Z` 提前、`X` 延后 0.1 秒，加 `⇧` 为 1 秒。回归：`Scripts/run-subtitle-offset.sh`。
 
 ### 15.2 同文件夹选集
 

@@ -25,6 +25,8 @@ public enum PlayerKeyAction: Equatable, Sendable {
     case togglePlayPause
     case volumeUp
     case volumeDown
+    /// Seconds to add to the subtitle offset; negative shows subtitles earlier.
+    case shiftSubtitles(Double)
     case none
 
     /// macOS virtual key codes used by the player monitor.
@@ -33,6 +35,8 @@ public enum PlayerKeyAction: Equatable, Sendable {
     public static let downArrow = 125
     public static let upArrow = 126
     public static let space = 49
+    public static let z = 6
+    public static let x = 7
 
     /// Bare arrows seek or change volume. Shift upgrades ←/→ to episode
     /// changes, and does nothing when there is no adjacent episode — it must
@@ -51,6 +55,11 @@ public enum PlayerKeyAction: Equatable, Sendable {
         case upArrow, downArrow:
             guard modifiers.isEmpty else { return .none }
             return keyCode == upArrow ? .volumeUp : .volumeDown
+        case z, x:
+            // mpv's convention: Z earlier, X later. Shift takes a 1 s step.
+            guard system.isEmpty else { return .none }
+            let step = modifiers.contains(.shift) ? 1 : 0.1
+            return .shiftSubtitles(keyCode == z ? -step : step)
         case leftArrow, rightArrow:
             guard system.isEmpty else { return .none }
             let forward = keyCode == rightArrow

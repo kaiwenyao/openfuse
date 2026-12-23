@@ -132,9 +132,15 @@ struct OpenFuseApp: App {
                     }
                     Divider()
                     Text("字幕偏移：\(model.player?.subtitleDelaySummary ?? "同步（0 秒）")")
-                    Button("提前 0.1 秒") { model.player?.adjustSubtitleDelay(by: -0.1) }
+                    // Z / X are handled by the player's key monitor: a bare-key
+                    // menu shortcut would also fire while typing.
+                    Button("提前 0.1 秒（Z）") { model.player?.adjustSubtitleDelay(by: -0.1) }
                         .disabled(model.player?.selectedSubtitleID == nil)
-                    Button("延后 0.1 秒") { model.player?.adjustSubtitleDelay(by: 0.1) }
+                    Button("延后 0.1 秒（X）") { model.player?.adjustSubtitleDelay(by: 0.1) }
+                        .disabled(model.player?.selectedSubtitleID == nil)
+                    Button("提前 1 秒（⇧Z）") { model.player?.adjustSubtitleDelay(by: -1) }
+                        .disabled(model.player?.selectedSubtitleID == nil)
+                    Button("延后 1 秒（⇧X）") { model.player?.adjustSubtitleDelay(by: 1) }
                         .disabled(model.player?.selectedSubtitleID == nil)
                     Button("输入秒数…") { model.player?.beginSubtitleDelayInput() }
                         .disabled(model.player?.selectedSubtitleID == nil)

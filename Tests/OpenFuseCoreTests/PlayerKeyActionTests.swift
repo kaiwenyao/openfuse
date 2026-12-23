@@ -79,4 +79,17 @@ final class PlayerKeyActionTests: XCTestCase {
             .none
         )
     }
+
+    func testSubtitleTimingKeys() {
+        func action(_ key: Int, _ modifiers: PlayerKeyModifiers) -> PlayerKeyAction {
+            PlayerKeyAction.resolve(keyCode: key, modifiers: modifiers, canNext: true, canPrevious: true)
+        }
+        XCTAssertEqual(action(PlayerKeyAction.z, []), .shiftSubtitles(-0.1))
+        XCTAssertEqual(action(PlayerKeyAction.x, []), .shiftSubtitles(0.1))
+        XCTAssertEqual(action(PlayerKeyAction.z, .shift), .shiftSubtitles(-1))
+        XCTAssertEqual(action(PlayerKeyAction.x, .shift), .shiftSubtitles(1))
+        // ⌘Z / ⌘X stay undo and cut.
+        XCTAssertEqual(action(PlayerKeyAction.z, .command), .none)
+        XCTAssertEqual(action(PlayerKeyAction.x, .command), .none)
+    }
 }
