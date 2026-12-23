@@ -137,10 +137,11 @@ public enum VideoNaming {
 
     public static func seasonNumber(fromFolder name: String) -> Int? {
         if let match = firstMatch(#"(?i)^(?:season|s)[ ._-]?(\d{1,2})$"#, in: name) { return Int(match[1]) }
-        guard let match = firstMatch(#"^第\s*(\d{1,2}|[一二三四五六七八九十])\s*季$"#, in: name) else { return nil }
-        return Int(match[1]) ?? "一二三四五六七八九十".firstIndex(of: Character(match[1])).map {
-            "一二三四五六七八九十".distance(from: "一二三四五六七八九十".startIndex, to: $0) + 1
-        }
+        guard let match = firstMatch(#"^第\s*([0-9０-９]{1,2}|[一二三四五六七八九十]{1,2})\s*季$"#, in: name) else { return nil }
+        let number = match[1].applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? match[1]
+        let numerals = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十",
+                        "十一", "十二", "十三", "十四", "十五", "十六", "十七", "十八", "十九", "二十"]
+        return Int(number) ?? numerals.firstIndex(of: number).map { $0 + 1 }
     }
 
     static func resolution(in text: String) -> String? {

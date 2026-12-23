@@ -327,7 +327,9 @@ final class MetadataPrefetchTests: XCTestCase {
         let result = try await pass(server, service(CountingResolver()), store).run(snapshot: snapshot) { _ in }
         XCTAssertEqual(result, MetadataPrefetchProgress(total: 2, matched: 2))
         XCTAssertEqual(try Set(store.workMetadata(language: language).values.map(\.title)), ["庆余年 中文", "甲 中文"])
-        XCTAssertEqual(VideoNaming.seasonNumber(fromFolder: "第十季"), 10)
+        for (folder, season) in ["第十季": 10, "第十二季": 12, "第12季": 12, "第２季": 2, "第１２季": 12, "第十十季": nil, "Season ２": nil] as [String: Int?] {
+            XCTAssertEqual(VideoNaming.seasonNumber(fromFolder: folder), season, folder)
+        }
         XCTAssertEqual(VideoNaming.showName(parentFolder: "甲/第二季"), "甲")
     }
 

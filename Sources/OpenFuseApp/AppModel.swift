@@ -993,9 +993,9 @@ final class AppModel: ObservableObject {
         guard sessionIsCurrent(token) else { return }
         let subtitles = WebDAVClient.subtitleTracks(for: entry, siblings: directoryEntries)
         var item = MediaItem.webdav(source: source, entry: entry, subtitles: subtitles, password: password)
-        if let localized = localizedWebDAVTitle(source: source, entry: entry) {
-            item.title = localized
-        }
+        let localized = await localizedWebDAVTitle(source: source, entry: entry)
+        guard sessionIsCurrent(token) else { return }
+        if let localized { item.title = localized }
         startPlayer(with: item, folderSiblings: directoryEntries)
         if let next = PlaylistOrder.nextPlayableEntry(after: entry, among: directoryEntries) {
             autoplayDebugLog("webdav next=\(next.name) owner=\(entry.path) siblings=\(directoryEntries.count)")
@@ -1008,10 +1008,18 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func localizedWebDAVTitle(source: WebDAVSource, entry: RemoteEntry) -> String? {
+    private func localizedWebDAVTitle(source: WebDAVSource, entry: RemoteEntry) async -> String? {
         let parent = (entry.path as NSString).deletingLastPathComponent
         let key = "\(source.id)|\(parent)|\(MetadataLanguage.current().identifier)"
-        guard let metadata = directoryMetadataCache[key] else { return nil }
+        var known = directoryMetadataCache[key]
+        if known == nil {
+            let match = directoryMatchOverrides["\(source.id)|\(parent)"]
+            known = await metadataService().cachedMetadata(
+                sourceID: source.id, directoryPath: parent, fileName: entry.name,
+                matchTitle: match?.title, matchYear: match?.year
+            )
+        }
+        guard let metadata = known else { return nil }
         let parsed = VideoNaming.parse(fileName: entry.baseName, parentFolder: parent)
         if let season = parsed.season, let number = parsed.episode,
            let episode = metadata.episode(season: season, number: number) {
