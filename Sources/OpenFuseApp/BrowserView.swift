@@ -11,7 +11,13 @@ struct WebDAVBrowserView: View {
 
     @State private var nav = RemotePathState()
     @State private var entries: [RemoteEntry] = []
-    @State private var isLoading = false
+    /// Busy from the click until the listing is on screen (or failed).
+    @State private var folderLoad = FolderLoadState<RemotePathState>()
+    /// 「查看文件」 of a season card: applied when that folder is on screen.
+    @State private var showRawFilesAfterLoad = false
+    /// Keyboard focus to give back when an opened folder is cancelled; a
+    /// disabled card loses it.
+    @State private var focusAfterCancel: String?
     @State private var errorMessage: String?
     /// What the error page can offer besides 重试; a lost password gets the
     /// credential form instead.
@@ -23,8 +29,8 @@ struct WebDAVBrowserView: View {
     /// directory at the same level.
     @State private var waitingForPassword = false
     @State private var opening: String?
-    /// Identifies the in-flight listing so a slow response for a directory the
-    /// user already left cannot overwrite the newer one.
+    /// Identifies the listing on screen, so slow metadata for a directory the
+    /// user already left cannot land on the newer one.
     @State private var loadToken = UUID()
     @State private var directoryMetadata: DirectoryMetadata?
     @State private var metadataLoading = false
@@ -47,6 +53,9 @@ struct WebDAVBrowserView: View {
 
     private var pathStack: [String] { nav.stack }
     private var currentPath: String { nav.path }
+    private var isLoading: Bool { folderLoad.isBusy }
+    /// Entries are not clickable while a listing loads or a video is opening.
+    private var foldersBlocked: Bool { isLoading || opening != nil }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -67,24 +76,26 @@ struct WebDAVBrowserView: View {
             nav = RemotePathState(stack: model.webdavPath(for: source))
             model.setWebDAVPath(nav.stack, for: source)
             selectedEpisodePath = model.webdavEpisodeSelection(for: source)
+            reload()
         }
         .onChange(of: nav.stack) { _, newValue in
             model.setWebDAVPath(newValue, for: source)
         }
         .onChange(of: metadataLanguage) { _, _ in
             // Same path as a navigation: new token, so an in-flight result in
-            // the old language cannot land on top of the new one.
-            Task { await load(path: currentPath) }
+            // the old language cannot land on top of the new one. A folder that
+            // is being opened already loads in the new language.
+            if !isLoading { reload() }
         }
         .onChange(of: model.passwordUpdateSource?.id) { _, newValue in
             // The credential form closed: the directory was kept, so reload it in
             // place rather than sending the user back to the source list.
             guard waitingForPassword, newValue == nil else { return }
             waitingForPassword = false
-            Task { await load(path: currentPath) }
+            reload()
         }
-        .task(id: currentPath) {
-            await load(path: currentPath)
+        .task(id: folderLoad.generation) { [generation = folderLoad.generation] in
+            await load(generation)
         }
         .onChange(of: layout) { _, _ in writeDebugBrowser() }
         .onChange(of: showOtherFiles) { _, _ in writeDebugBrowser() }
@@ -112,20 +123,15 @@ struct WebDAVBrowserView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
             Button {
-                // Going back only shrinks the canonical stack, so it is always
-                // safe even while a listing loads; `.task(id:)` cancels the old
-                // request and the load token discards a late response.
-                if showRawFiles {
-                    showRawFiles = false
-                } else if !nav.up() {
-                    model.route = .home
-                }
+                goBack()
             } label: {
-                Label(nav.isRoot ? "关闭来源" : "返回上一级", systemImage: "chevron.left")
+                Label(backLabel, systemImage: "chevron.left")
             }
-            .help(nav.isRoot ? "关闭来源" : "返回上一级")
+            .help(backLabel)
         }
-        if isLoading || metadataLoading {
+        // A clicked folder shows its own progress; a second one here would only
+        // push the other toolbar items around.
+        if (isLoading && folderLoad.request?.kind != .enter) || metadataLoading {
             ToolbarItem(placement: .primaryAction) {
                 ProgressView()
                     .controlSize(.small)
@@ -146,7 +152,7 @@ struct WebDAVBrowserView: View {
         ToolbarItemGroup(placement: .primaryAction) {
             Button {
                 guard !isLoading else { return }
-                Task { await load(path: currentPath) }
+                reload()
             } label: {
                 Label("刷新目录", systemImage: "arrow.clockwise")
             }
@@ -180,7 +186,7 @@ struct WebDAVBrowserView: View {
         GeometryReader { bar in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 5) {
-                    pathSegment(source.name, systemImage: "externaldrive", isCurrent: false) { nav.reset() }
+                    pathSegment(source.name, systemImage: "externaldrive", isCurrent: false) { leave { $0.reset() } }
                     ForEach(Array(pathStack.indices.dropFirst()), id: \.self) { index in
                         Image(systemName: "chevron.right")
                             .font(.system(size: 8, weight: .bold))
@@ -190,7 +196,7 @@ struct WebDAVBrowserView: View {
                             RemotePath.displayName(pathStack[index]),
                             systemImage: "folder",
                             isCurrent: index == pathStack.count - 1
-                        ) { nav.jump(to: index) }
+                        ) { leave { $0.jump(to: index) } }
                     }
                 }
                 .padding(.horizontal, 14)
@@ -201,6 +207,7 @@ struct WebDAVBrowserView: View {
         .frame(height: 30)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
+        .disabled(isLoading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("路径")
     }
@@ -244,9 +251,7 @@ struct WebDAVBrowserView: View {
                         }
                         .primaryActionStyle()
                     }
-                    Button("重试") {
-                        Task { await load(path: currentPath) }
-                    }
+                    Button("重试") { reload() }
                     .secondaryActionStyle()
                 }
                 .controlSize(.large)
@@ -517,7 +522,7 @@ struct WebDAVBrowserView: View {
                         }
                         .primaryActionStyle()
                         .controlSize(.large)
-                        .disabled(opening != nil)
+                        .disabled(foldersBlocked)
                         if opening == entry.path {
                             ProgressView().controlSize(.small)
                         }
@@ -631,8 +636,10 @@ struct WebDAVBrowserView: View {
             HStack(alignment: .bottom, spacing: 30) {
                 Button { openFolder(seasonEntry) } label: {
                     poster(url: preview.work.posterURL, width: 230)
+                        .folderProgress(folderLoad.isLoading(seasonEntry.path))
                 }
                 .buttonStyle(.plain)
+                .folderBlocked(foldersBlocked, isLoading: folderLoad.isLoading(seasonEntry.path))
                 .cardHover(name: seasonEntry.name)
                 .accessibilityLabel("\(preview.work.title)，\(seasonEntry.folderDisplayName)")
                 .accessibilityHint("打开该季目录")
@@ -651,12 +658,10 @@ struct WebDAVBrowserView: View {
                             Text("查看剧集").font(.headline).padding(.horizontal, 10)
                         }
                         .primaryActionStyle()
-                        Button("查看文件") {
-                            openFolder(seasonEntry)
-                            showRawFiles = true
-                        }
-                        .secondaryActionStyle()
+                        Button("查看文件") { openFolder(seasonEntry, rawFiles: true) }
+                            .secondaryActionStyle()
                     }
+                    .disabled(foldersBlocked)
                     .controlSize(.large)
                     if let overview = preview.work.overview, !overview.isEmpty {
                         ExpandableOverview(
@@ -810,14 +815,7 @@ struct WebDAVBrowserView: View {
     }
 
     private func row(_ entry: RemoteEntry) -> some View {
-        Button {
-            if entry.isDirectory {
-                openFolder(entry)
-            } else if entry.isPlayableVideo {
-                opening = entry.path
-                Task { await play(entry) }
-            }
-        } label: {
+        Button { activate(entry) } label: {
             HStack(spacing: 12) {
                 if entry.isPlayableVideo, let episode = metadataEpisode(for: entry) {
                     RemoteImage(candidates: [localEpisodePicture(for: entry),
@@ -880,6 +878,14 @@ struct WebDAVBrowserView: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Theme.secondary)
+                        .opacity(folderLoad.isLoading(entry.path) ? 0 : 1)
+                        .overlay {
+                            if folderLoad.isLoading(entry.path) {
+                                // The row's own value says it; as an element it
+                                // would take the row apart for VoiceOver.
+                                ProgressView().controlSize(.small).accessibilityHidden(true)
+                            }
+                        }
                 } else if entry.isPlayableVideo {
                     Image(systemName: "play.fill")
                         .font(.system(size: 12))
@@ -894,8 +900,8 @@ struct WebDAVBrowserView: View {
         .cardHover(name: entry.name, row: true)
         .accessibilityLabel(entryAccessibilityLabel(entry))
         .accessibilityHint(entry.isDirectory ? "打开文件夹" : (entry.isPlayableVideo ? "播放视频" : ""))
-        .disabled(isLoading || (!entry.isDirectory && !entry.isPlayableVideo))
-        .opacity(isLoading && entry.isDirectory ? 0.55 : 1)
+        .disabled(!entry.isDirectory && !entry.isPlayableVideo)
+        .folderBlocked(foldersBlocked, isLoading: folderLoad.isLoading(entry.path) || opening == entry.path)
     }
 
     /// One label rule for the grid, the list and VoiceOver. Folders use the
@@ -907,37 +913,104 @@ struct WebDAVBrowserView: View {
         return entry.name
     }
 
-    /// Entering a folder is a single canonical transition. Clicks that land
-    /// while the previous PROPFIND is still running are dropped, and repeating
-    /// the same path is a no-op, so the breadcrumb can never accumulate
-    /// duplicate segments.
-    private func openFolder(_ entry: RemoteEntry) {
-        guard nav.enter(entry.path, busy: isLoading || opening != nil) else { return }
+    /// Mouse, Space/Return and VoiceOver all end up here, for cards and rows.
+    private func activate(_ entry: RemoteEntry) {
+        if entry.isDirectory {
+            openFolder(entry)
+        } else if entry.isPlayableVideo, !foldersBlocked {
+            opening = entry.path
+            Task { await play(entry) }
+        }
+    }
+
+    /// The click makes the page busy in the same turn, so a second click is
+    /// refused even before the cards are redrawn as disabled. The path changes
+    /// together with the entries once the listing has arrived.
+    private func openFolder(_ entry: RemoteEntry, rawFiles: Bool = false) {
+        var target = nav
+        guard !foldersBlocked, target.enter(entry.path) else { return }
+        focusAfterCancel = focusedPath
+        guard folderLoad.enter(target, itemID: entry.path) else { return }
+        showRawFilesAfterLoad = rawFiles
+        FolderAnnouncement.opening(entry.folderDisplayName)
+    }
+
+    /// Loads the directory on screen again.
+    private func reload() {
+        folderLoad.supersede(with: nav, kind: .reload)
+    }
+
+    private func leave(_ change: (inout RemotePathState) -> Bool) {
+        var target = nav
+        guard !isLoading, change(&target) else { return }
+        folderLoad.supersede(with: target, kind: .leave)
+    }
+
+    private var backLabel: String {
+        if folderLoad.request?.kind == .enter { return "取消打开" }
+        return nav.isRoot ? "关闭来源" : "返回上一级"
+    }
+
+    /// Always available: it cancels a folder that is being opened, and goes on
+    /// towards the source list when the directory above does not answer either.
+    private func goBack() {
+        switch folderLoad.backStep(current: nav) {
+        case .cancel:
+            folderLoad.cancel()
+            FolderAnnouncement.cancelled()
+            let focus = focusAfterCancel
+            // The cards accept focus again after the next update.
+            DispatchQueue.main.async { focusedPath = focus }
+        case .up(var target):
+            if showRawFiles, folderLoad.request?.kind != .leave {
+                showRawFiles = false
+            } else if target.up() {
+                folderLoad.supersede(with: target, kind: .leave)
+            } else {
+                model.route = .home
+            }
+        }
     }
 
     private func byteString(_ size: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
     }
 
-    private func load(path: String) async {
+    /// Runs the request that started `generation`. Everything it changes on the
+    /// page happens in one step after the listing, so the old folder stays
+    /// intact until then and a cancelled request leaves no trace.
+    private func load(_ generation: Int) async {
+        guard let request = folderLoad.request, request.id == generation else { return }
+        let path = request.target.path
+        let result: Result<[RemoteEntry], Error>
+        do {
+            result = .success(try await model.loadDirectory(source: source, path: path))
+        } catch {
+            result = .failure(error)
+        }
+        guard folderLoad.finish(generation) != nil, !Task.isCancelled else { return }
         let token = UUID()
         loadToken = token
-        isLoading = true
-        errorMessage = nil
-        errorRecovery = .retry
-        do {
-            let listing = try await model.loadDirectory(source: source, path: path)
-            guard loadToken == token else { return }
+        nav = request.target
+        if request.kind == .enter { showRawFiles = showRawFiles || showRawFilesAfterLoad }
+        switch result {
+        case .success(let listing):
+            errorMessage = nil
+            errorRecovery = .retry
             entries = listing
             writeDebugBrowser()
-        } catch {
-            guard loadToken == token else { return }
+            if request.kind != .reload {
+                FolderAnnouncement.opened(
+                    nav.isRoot ? source.name : RemotePath.displayName(nav.stack.last ?? ""),
+                    count: visibleEntries.count
+                )
+            }
+        case .failure(let error):
             errorMessage = error.localizedDescription
             errorRecovery = RemoteDirectoryRecovery.action(for: error)
             entries = []
+            FolderAnnouncement.failed("无法读取目录，\(error.localizedDescription)")
         }
-        guard loadToken == token else { return }
-        isLoading = false
         directoryMetadata = nil
         seasonPreview = nil
         seasonPreviewEntry = nil
@@ -963,9 +1036,13 @@ struct WebDAVBrowserView: View {
         } else {
             metadataLoading = false
             let seasons = entries.filter { $0.isDirectory && VideoNaming.seasonNumber(fromFolder: $0.name) != nil }
-            if seasons.count == 1, let season = seasons.first,
-               let client = model.webdavClientForUI(source: source),
-               let seasonEntries = try? await client.list(path: season.path) {
+            // Its own task, like the metadata above: opening a folder and
+            // cancelling it must not lose the preview of the page that stays.
+            Task {
+                guard seasons.count == 1, let season = seasons.first,
+                      let client = model.webdavClientForUI(source: source),
+                      let seasonEntries = try? await client.list(path: season.path),
+                      loadToken == token else { return }
                 let metadata = await model.loadDirectoryMetadata(source: source, path: season.path, entries: seasonEntries)
                 guard loadToken == token else { return }
                 if metadata?.work.kind == .series, metadata?.work.posterURL != nil {
@@ -1030,12 +1107,7 @@ struct WebDAVBrowserView: View {
     }
 
     private func card(_ entry: RemoteEntry) -> some View {
-        Button {
-            if entry.isDirectory { openFolder(entry) }
-            else if entry.isPlayableVideo {
-                Task { await play(entry) }
-            }
-        } label: {
+        Button { activate(entry) } label: {
             VStack(alignment: .leading, spacing: 8) {
                 ArtworkBox(aspect: 16 / 9) {
                     if !entry.isDirectory, metadataEpisode(for: entry) != nil {
@@ -1056,14 +1128,7 @@ struct WebDAVBrowserView: View {
                         }
                     }
                 }
-                .overlay {
-                    if opening == entry.path {
-                        ProgressView()
-                            .controlSize(.small)
-                            .padding(12)
-                            .floatingCapsule()
-                    }
-                }
+                .folderProgress(opening == entry.path || folderLoad.isLoading(entry.path))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.isDirectory ? entry.folderDisplayName :
                             (metadataEpisode(for: entry).map { "\($0.label) — \($0.title)" } ?? entry.name))
@@ -1085,6 +1150,7 @@ struct WebDAVBrowserView: View {
         }
         .help(entry.isDirectory ? entry.folderDisplayName : entry.name)
         .buttonStyle(.plain)
+        .folderBlocked(foldersBlocked, isLoading: folderLoad.isLoading(entry.path) || opening == entry.path)
         .cardHover(name: entry.name)
         .accessibilityLabel(entryAccessibilityLabel(entry))
         .accessibilityHint(entry.isDirectory ? "打开文件夹" : (entry.isPlayableVideo ? "播放视频" : ""))
@@ -1106,6 +1172,8 @@ struct WebDAVBrowserView: View {
     }
 
     private func openMatchEditor() {
+        // The editor saves for the folder on screen, which is about to change.
+        guard !isLoading else { return }
         matchTitle = directoryMetadata?.work.title ?? (currentPath as NSString).lastPathComponent
         matchYear = directoryMetadata?.work.year.map(String.init) ?? ""
         showMatchEditor = true
@@ -1142,8 +1210,11 @@ struct WebDAVBrowserView: View {
     }
 
     private func refreshMetadata() async {
+        let token = loadToken
         metadataLoading = true
-        directoryMetadata = await model.refreshDirectoryMetadata(source: source, path: currentPath, entries: entries)
+        let metadata = await model.refreshDirectoryMetadata(source: source, path: currentPath, entries: entries)
+        guard loadToken == token else { return }
+        directoryMetadata = metadata
         metadataLoading = false
     }
 }

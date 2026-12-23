@@ -1,87 +1,217 @@
 import OpenFuseCore
 import SwiftUI
 
+/// One level below the source root.
+private enum PlexFolder: Hashable, Sendable {
+    case section(PlexSection)
+    case item(PlexMetadata)
+
+    var id: String {
+        switch self {
+        case .section(let section): return "section-\(section.key)"
+        case .item(let item): return "item-\(item.ratingKey)"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .section(let section): return section.title
+        case .item(let item): return item.title
+        }
+    }
+
+    /// Movies and episodes have a page of their own but nothing to list.
+    var hasListing: Bool {
+        guard case .item(let item) = self else { return true }
+        return item.type == "show" || item.type == "season"
+    }
+}
+
+private struct PlexListing {
+    var items: [PlexMetadata] = []
+    var errorText: String?
+}
+
+/// Navigation of the Plex browser. A page is pushed together with its listing,
+/// so the folder on screen stays (blocked) until the next one is ready.
+@MainActor
+private final class PlexBrowserState: ObservableObject {
+    @Published var path: [PlexFolder] = []
+    @Published var sections: [PlexSection] = []
+    @Published var rootError: String?
+    @Published var listings: [String: PlexListing] = [:]
+    @Published var load = FolderLoadState<[PlexFolder]>()
+
+    func open(_ folder: PlexFolder) {
+        guard !load.isBusy, path.last != folder else { return }
+        if folder.hasListing {
+            guard load.enter(path + [folder], itemID: folder.id) else { return }
+            FolderAnnouncement.opening(folder.title)
+        } else {
+            path.append(folder)
+        }
+    }
+
+    func reload() { load.supersede(with: path, kind: .reload) }
+
+    /// Listings of the levels above are kept, so going back never loads; it only
+    /// has to drop whatever is in flight. Returns false at the root.
+    func back() -> Bool {
+        let step = load.backStep(current: path)
+        load.cancel()
+        if step == .cancel {
+            FolderAnnouncement.cancelled()
+            return true
+        }
+        guard !path.isEmpty else { return false }
+        path.removeLast()
+        return true
+    }
+
+    var backLabel: String {
+        if load.request?.kind == .enter { return "取消打开" }
+        return path.isEmpty ? "关闭来源" : "返回上一级"
+    }
+
+    func run(_ generation: Int, client: PlexClient?) async {
+        guard let request = load.request, request.id == generation else { return }
+        var listing = PlexListing()
+        var loadedSections: [PlexSection] = []
+        do {
+            guard let client else { throw PlexBrowserError.missingToken }
+            switch request.target.last {
+            case nil: loadedSections = try await client.sections()
+            case .section(let section): listing.items = try await client.items(sectionKey: section.key)
+            case .item(let item): listing.items = try await client.children(ratingKey: item.ratingKey)
+            }
+        } catch {
+            listing.errorText = error.localizedDescription
+        }
+        guard load.finish(generation) != nil, !Task.isCancelled else { return }
+        if let folder = request.target.last {
+            listings[folder.id] = listing
+        } else {
+            sections = loadedSections
+            rootError = listing.errorText
+        }
+        path = request.target
+        if let errorText = listing.errorText {
+            FolderAnnouncement.failed("无法读取目录，\(errorText)")
+        } else if request.kind != .reload, let folder = request.target.last {
+            FolderAnnouncement.opened(folder.title, count: listing.items.count)
+        }
+    }
+}
+
+private enum PlexBrowserError: LocalizedError {
+    case missingToken
+    var errorDescription: String? { "缺少 Plex token" }
+}
+
 struct PlexBrowserView: View {
     @EnvironmentObject private var model: AppModel
     let source: PlexSource
 
-    @State private var path = NavigationPath()
-    @State private var sections: [PlexSection] = []
-    @State private var isLoading = false
-    @State private var errorText: String?
+    @StateObject private var state = PlexBrowserState()
 
     private let columns = [GridItem(.adaptive(minimum: 210, maximum: 260), spacing: Metrics.posterSpacing, alignment: .top)]
 
     var body: some View {
-        NavigationStack(path: $path) {
-            PlexPage(loading: isLoading, errorText: errorText) {
+        NavigationStack(path: $state.path) {
+            PlexPage(loading: state.load.request?.kind == .reload, errorText: state.rootError, onRetry: state.reload) {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
-                    ForEach(sections) { section in
-                        NavigationLink(value: section) {
-                            PlexSectionCard(section: section)
+                    ForEach(state.sections) { section in
+                        PlexFolderButton(state: state, folder: .section(section)) { isLoading in
+                            PlexSectionCard(section: section, isLoading: isLoading)
                         }
-                        .buttonStyle(.plain)
-                        .cardHover(name: section.title)
                     }
                 }
             }
             .navigationTitle(source.name)
-            .toolbar {
-                ToolbarItem(placement: .navigation) {
-                    Button { model.route = .home } label: {
-                        Label("关闭来源", systemImage: "chevron.left")
+            .toolbar { backButton }
+            .navigationDestination(for: PlexFolder.self) { folder in
+                Group {
+                    switch folder {
+                    case .section(let section):
+                        PlexSectionView(source: source, section: section, state: state)
+                    case .item(let item):
+                        PlexMetadataView(source: source, metadata: item, state: state)
                     }
-                    .help("关闭来源")
                 }
+                .environmentObject(model)
+                // Same button as the other browsers: while a folder is being
+                // opened it cancels instead of leaving the page.
+                .navigationBarBackButtonHidden(true)
+                .toolbar { backButton }
             }
-            .navigationDestination(for: PlexSection.self) { section in
-                PlexSectionView(source: source, section: section)
-                    .environmentObject(model)
-            }
-            .navigationDestination(for: PlexMetadata.self) { metadata in
-                PlexMetadataView(source: source, metadata: metadata)
-                    .environmentObject(model)
-            }
-            .task { await load() }
+        }
+        .onAppear {
+            if state.sections.isEmpty { state.reload() }
+        }
+        .onChange(of: state.path) { _, _ in
+            // Popped by the system while a folder was loading: its listing must
+            // not push a page on top of the one the user went back to.
+            state.load.cancel()
+        }
+        .task(id: state.load.generation) { [generation = state.load.generation] in
+            let isRoot = state.load.request?.target.isEmpty == true
+            await state.run(generation, client: model.plexClient(for: source))
+            if isRoot { openRequestedFolder() }
         }
     }
 
-    private func load() async {
-        guard sections.isEmpty else { return }
-        guard let client = model.plexClient(for: source) else {
-            errorText = "缺少 Plex token"
-            return
-        }
-        isLoading = true
-        defer { isLoading = false }
-        do {
-            sections = try await client.sections()
-            let environment = ProcessInfo.processInfo.environment
-            let section = environment["OPENFUSE_PLEX_SECTION"]
-                .flatMap { key in sections.first(where: { $0.key == key }) }
-            if let section {
-                path.append(section)
-                if let itemKey = environment["OPENFUSE_PLEX_ITEM"] {
-                    let items = try await client.items(sectionKey: section.key)
-                    if let item = items.first(where: { $0.ratingKey == itemKey }) {
-                        path.append(item)
-                    }
-                }
+    private var backButton: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button {
+                if !state.back() { model.route = .home }
+            } label: {
+                Label(state.backLabel, systemImage: "chevron.left")
             }
-        } catch {
-            errorText = error.localizedDescription
+            .help(state.backLabel)
         }
+    }
+
+    /// Acceptance hook (`OPENFUSE_PLEX_SECTION`, `OPENFUSE_PLEX_ITEM`).
+    private func openRequestedFolder() {
+        let environment = ProcessInfo.processInfo.environment
+        guard let key = environment["OPENFUSE_PLEX_SECTION"],
+              let section = state.sections.first(where: { $0.key == key }) else { return }
+        state.open(.section(section))
+        guard let itemKey = environment["OPENFUSE_PLEX_ITEM"] else { return }
+        Task {
+            while state.load.isBusy { try? await Task.sleep(nanoseconds: 50_000_000) }
+            if let item = state.listings[PlexFolder.section(section).id]?.items.first(where: { $0.ratingKey == itemKey }) {
+                state.open(.item(item))
+            }
+        }
+    }
+}
+
+private struct PlexFolderButton<Card: View>: View {
+    @ObservedObject var state: PlexBrowserState
+    let folder: PlexFolder
+    /// Gets whether this folder is the one being opened.
+    @ViewBuilder var card: (Bool) -> Card
+
+    var body: some View {
+        let isLoading = state.load.isLoading(folder.id)
+        Button { state.open(folder) } label: { card(isLoading) }
+            .buttonStyle(.plain)
+            .folderBlocked(state.load.isBusy, isLoading: isLoading)
+            .cardHover(name: folder.title)
     }
 }
 
 private struct PlexSectionCard: View {
     let section: PlexSection
+    let isLoading: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ArtworkBox(aspect: 16 / 9) {
                 ArtworkPlaceholder(systemImage: section.type == "movie" ? "film.stack" : "tv")
             }
+            .folderProgress(isLoading)
             PlexCaption(title: section.title, detail: section.type == "movie" ? "电影库" : "电视剧库")
         }
     }
@@ -106,14 +236,20 @@ private struct PlexCaption: View {
 private struct PlexPage<Content: View>: View {
     let loading: Bool
     let errorText: String?
+    var onRetry: () -> Void
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 if let errorText {
-                    Label(errorText, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(Theme.warning)
+                    HStack(spacing: 10) {
+                        Label(errorText, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Theme.warning)
+                        Button("重试", action: onRetry)
+                            .secondaryActionStyle()
+                            .disabled(loading)
+                    }
                 }
                 content()
                 if loading {
@@ -132,42 +268,28 @@ private struct PlexSectionView: View {
     @EnvironmentObject private var model: AppModel
     let source: PlexSource
     let section: PlexSection
+    @ObservedObject var state: PlexBrowserState
 
-    @State private var items: [PlexMetadata] = []
-    @State private var loading = true
-    @State private var errorText: String?
+    private var listing: PlexListing { state.listings[PlexFolder.section(section).id] ?? PlexListing() }
 
     private let columns = [GridItem(.adaptive(minimum: Metrics.posterMinimum, maximum: Metrics.posterMaximum), spacing: Metrics.posterSpacing, alignment: .top)]
 
     var body: some View {
-        PlexPage(loading: loading, errorText: errorText) {
+        PlexPage(loading: state.load.request?.kind == .reload, errorText: listing.errorText, onRetry: state.reload) {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
-                ForEach(items) { item in
-                    NavigationLink(value: item) {
+                ForEach(listing.items) { item in
+                    PlexFolderButton(state: state, folder: .item(item)) { isLoading in
                         VStack(alignment: .leading, spacing: 8) {
                             PlexThumb(source: source, item: item)
+                                .folderProgress(isLoading)
                             PlexCaption(title: item.title, detail: item.year.map(String.init) ?? " ")
                         }
                     }
-                    .buttonStyle(.plain)
-                    .cardHover(name: item.title)
                 }
             }
         }
         .navigationTitle(section.title)
         .navigationSubtitle(source.name)
-        .task { await load() }
-    }
-
-    private func load() async {
-        guard items.isEmpty else { loading = false; return }
-        guard let client = model.plexClient(for: source) else { errorText = "缺少 Plex token"; loading = false; return }
-        do {
-            items = try await client.items(sectionKey: section.key)
-        } catch {
-            errorText = error.localizedDescription
-        }
-        loading = false
     }
 }
 
@@ -175,15 +297,15 @@ private struct PlexMetadataView: View {
     @EnvironmentObject private var model: AppModel
     let source: PlexSource
     let metadata: PlexMetadata
+    @ObservedObject var state: PlexBrowserState
 
-    @State private var children: [PlexMetadata] = []
-    @State private var loading = true
-    @State private var errorText: String?
+    private var listing: PlexListing { state.listings[PlexFolder.item(metadata).id] ?? PlexListing() }
+    private var children: [PlexMetadata] { listing.items }
 
     private let columns = [GridItem(.adaptive(minimum: Metrics.posterMinimum, maximum: Metrics.posterMaximum), spacing: Metrics.posterSpacing, alignment: .top)]
 
     var body: some View {
-        PlexPage(loading: loading, errorText: errorText) {
+        PlexPage(loading: state.load.request?.kind == .reload, errorText: listing.errorText, onRetry: state.reload) {
             HStack(alignment: .bottom, spacing: 30) {
                 PlexThumb(source: source, item: metadata, cornerRadius: 14)
                     .frame(width: 210)
@@ -234,9 +356,9 @@ private struct PlexMetadataView: View {
                     SectionHeader(title: metadata.type == "show" ? "季" : "集", detail: "\(children.count)")
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
                         ForEach(children) { child in
-                            NavigationLink(value: child) { childCard(child) }
-                                .buttonStyle(.plain)
-                                .cardHover(name: child.title)
+                            PlexFolderButton(state: state, folder: .item(child)) { isLoading in
+                                childCard(child, isLoading: isLoading)
+                            }
                         }
                     }
                 }
@@ -246,7 +368,7 @@ private struct PlexMetadataView: View {
             AmbientBackdrop(url: model.plexPosterURL(sourceID: source.id, itemID: metadata.ratingKey))
         }
         .navigationTitle(metadata.title)
-        .task { await load() }
+        .task { await autoplayIfRequested() }
     }
 
     private func versionRow(_ media: PlexMedia, index: Int) -> some View {
@@ -277,7 +399,7 @@ private struct PlexMetadataView: View {
         .artworkEdge(cornerRadius: 14)
     }
 
-    private func childCard(_ child: PlexMetadata) -> some View {
+    private func childCard(_ child: PlexMetadata, isLoading: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if child.type == "episode" {
                 ArtworkBox(aspect: 16 / 9) {
@@ -290,6 +412,7 @@ private struct PlexMetadataView: View {
                 }
             } else {
                 PlexThumb(source: source, item: child)
+                    .folderProgress(isLoading)
             }
             PlexCaption(title: child.title, detail: child.episodeLabel ?? " ")
         }
@@ -299,27 +422,10 @@ private struct PlexMetadataView: View {
         metadata.type == "movie" || metadata.type == "episode"
     }
 
-    private func load() async {
-        guard metadata.type == "show" || metadata.type == "season" else {
-            loading = false
-            if isPlayable,
-               ProcessInfo.processInfo.environment["OPENFUSE_PLEX_AUTOPLAY"] == "1" {
-                await model.openPlexMetadata(metadata, source: source)
-            }
-            return
-        }
-        guard children.isEmpty else { loading = false; return }
-        guard let client = model.plexClient(for: source) else { errorText = "缺少 Plex token"; loading = false; return }
-        do {
-            children = try await client.children(ratingKey: metadata.ratingKey)
-        } catch {
-            errorText = error.localizedDescription
-        }
-        loading = false
-        if isPlayable,
-           ProcessInfo.processInfo.environment["OPENFUSE_PLEX_AUTOPLAY"] == "1" {
-            await model.openPlexMetadata(metadata, source: source)
-        }
+    /// Acceptance hook (`OPENFUSE_PLEX_AUTOPLAY=1`).
+    private func autoplayIfRequested() async {
+        guard isPlayable, ProcessInfo.processInfo.environment["OPENFUSE_PLEX_AUTOPLAY"] == "1" else { return }
+        await model.openPlexMetadata(metadata, source: source)
     }
 
     private func versionTitle(_ media: PlexMedia, index: Int) -> String {

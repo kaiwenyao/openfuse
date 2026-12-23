@@ -8,6 +8,7 @@ import json
 import os
 import re
 import socketserver
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -18,6 +19,7 @@ TOKEN = "plex-test-token"
 MOVIE_ID = "101"
 SHOW_ID = "201"
 SEASON_ID = "301"
+LISTING_DELAY = 0.0
 EPISODE_IDS = ["401", "402"]
 
 
@@ -202,6 +204,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
+        if path.startswith("/library/") and path.endswith(("/all", "/children")):
+            time.sleep(LISTING_DELAY)
         if not self._authorized():
             self.send_response(401)
             self.send_header("Content-Length", "0")
@@ -318,13 +322,15 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global ROOT, LOG_PATH, TOKEN
+    global ROOT, LOG_PATH, TOKEN, LISTING_DELAY
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=32400)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--token", default=TOKEN)
     parser.add_argument("--log", default=LOG_PATH)
+    parser.add_argument("--listing-delay", type=float, default=0.0, help="sleep before answering a folder listing")
     args = parser.parse_args()
+    LISTING_DELAY = max(0.0, args.listing_delay)
     LOG_PATH = os.path.abspath(args.log)
     TOKEN = args.token
     os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
