@@ -11,8 +11,8 @@ struct JellyfinBrowserView: View {
     /// Busy from the click until the listing is on screen (or failed).
     @State private var folderLoad = FolderLoadState<[JellyfinItem]>()
     @State private var hasLoaded = false
-    /// See `WebDAVBrowserView.focusAfterCancel`.
-    @State private var focusAfterCancel: String?
+    /// See `WebDAVBrowserView.focusToRestore`.
+    @State private var focusToRestore: String?
     @State private var errorMessage: String?
     @State private var jellyfinGridWidth: CGFloat = 0
     /// Roving focus across the library grid (see `GridFocus.swift`).
@@ -193,7 +193,7 @@ struct JellyfinBrowserView: View {
                 let focus = focusedEntryID
                 guard path.last?.id != entry.id,
                       folderLoad.enter(path + [entry], itemID: entry.id) else { return }
-                focusAfterCancel = focus
+                focusToRestore = focus
                 FolderAnnouncement.opening(entry.name)
             } else if entry.isPlayable, !isLoading {
                 detailItemID = entry.id
@@ -247,7 +247,13 @@ struct JellyfinBrowserView: View {
 
     /// Loads the folder on screen again.
     private func reload() {
+        focusToRestore = focusedEntryID
         folderLoad.supersede(with: path, kind: .reload)
+    }
+
+    private func restoreFocus() {
+        guard let focus = focusToRestore else { return }
+        DispatchQueue.main.async { focusedEntryID = focus }
     }
 
     private func leave(to target: [JellyfinItem]) {
@@ -276,8 +282,7 @@ struct JellyfinBrowserView: View {
         case .cancel:
             folderLoad.cancel()
             FolderAnnouncement.cancelled()
-            let focus = focusAfterCancel
-            DispatchQueue.main.async { focusedEntryID = focus }
+            restoreFocus()
         case .up(let target):
             if target.isEmpty {
                 model.route = .home
@@ -304,6 +309,7 @@ struct JellyfinBrowserView: View {
         guard folderLoad.finish(generation) != nil, !Task.isCancelled else { return }
         hasLoaded = true
         path = request.target
+        if request.kind == .reload { restoreFocus() }
         switch result {
         case .success(let items):
             errorMessage = nil

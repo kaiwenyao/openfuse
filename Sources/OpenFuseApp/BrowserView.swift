@@ -15,9 +15,11 @@ struct WebDAVBrowserView: View {
     @State private var folderLoad = FolderLoadState<RemotePathState>()
     /// 「查看文件」 of a season card: applied when that folder is on screen.
     @State private var showRawFilesAfterLoad = false
-    /// Keyboard focus to give back when an opened folder is cancelled; a
-    /// disabled card loses it.
-    @State private var focusAfterCancel: String?
+    /// Keyboard focus to give back when the same folder stays on screen (open
+    /// cancelled, refreshed); a disabled card loses it.
+    @State private var focusToRestore: String?
+    /// The metadata language changed while a folder was being opened.
+    @State private var reloadAfterCancel = false
     @State private var errorMessage: String?
     /// What the error page can offer besides 重试; a lost password gets the
     /// credential form instead.
@@ -85,7 +87,7 @@ struct WebDAVBrowserView: View {
             // Same path as a navigation: new token, so an in-flight result in
             // the old language cannot land on top of the new one. A folder that
             // is being opened already loads in the new language.
-            if !isLoading { reload() }
+            if isLoading { reloadAfterCancel = true } else { reload() }
         }
         .onChange(of: model.passwordUpdateSource?.id) { _, newValue in
             // The credential form closed: the directory was kept, so reload it in
@@ -929,7 +931,7 @@ struct WebDAVBrowserView: View {
     private func openFolder(_ entry: RemoteEntry, rawFiles: Bool = false) {
         var target = nav
         guard !foldersBlocked, target.enter(entry.path) else { return }
-        focusAfterCancel = focusedPath
+        focusToRestore = focusedPath
         guard folderLoad.enter(target, itemID: entry.path) else { return }
         showRawFilesAfterLoad = rawFiles
         FolderAnnouncement.opening(entry.folderDisplayName)
@@ -937,7 +939,14 @@ struct WebDAVBrowserView: View {
 
     /// Loads the directory on screen again.
     private func reload() {
+        focusToRestore = focusedPath
         folderLoad.supersede(with: nav, kind: .reload)
+    }
+
+    private func restoreFocus() {
+        guard let focus = focusToRestore else { return }
+        // The cards accept focus again after the next update.
+        DispatchQueue.main.async { focusedPath = focus }
     }
 
     private func leave(_ change: (inout RemotePathState) -> Bool) {
@@ -958,9 +967,12 @@ struct WebDAVBrowserView: View {
         case .cancel:
             folderLoad.cancel()
             FolderAnnouncement.cancelled()
-            let focus = focusAfterCancel
-            // The cards accept focus again after the next update.
-            DispatchQueue.main.async { focusedPath = focus }
+            if reloadAfterCancel {
+                reloadAfterCancel = false
+                reload()
+            } else {
+                restoreFocus()
+            }
         case .up(var target):
             if showRawFiles, folderLoad.request?.kind != .leave {
                 showRawFiles = false
@@ -992,6 +1004,8 @@ struct WebDAVBrowserView: View {
         let token = UUID()
         loadToken = token
         nav = request.target
+        reloadAfterCancel = false
+        if request.kind == .reload { restoreFocus() }
         if request.kind == .enter { showRawFiles = showRawFiles || showRawFilesAfterLoad }
         switch result {
         case .success(let listing):

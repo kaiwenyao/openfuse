@@ -582,7 +582,9 @@ struct JellyfinDetailPage: View {
                     : (episodes.first(where: { $0.id == base.id })?.id ?? episodes.first?.id ?? base.id)
                 if let selectedEpisodeID,
                    let selected = episodes.first(where: { $0.id == selectedEpisodeID }) {
-                    item = (try? await model.loadJellyfinItem(source: source, itemID: selectedEpisodeID)) ?? selected
+                    let detail = (try? await model.loadJellyfinItem(source: source, itemID: selectedEpisodeID)) ?? selected
+                    guard selectionToken == token else { return }
+                    item = detail
                 }
             }
             // Left while this was loading: the page must not be remembered as open.
@@ -658,6 +660,7 @@ struct JellyfinDetailPage: View {
     }
 
     private func selectEpisode(_ episode: JellyfinItem) async {
+        failedSeason = nil
         guard episode.id != selectedEpisodeID else { return }
         let token = UUID()
         selectionToken = token
