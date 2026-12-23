@@ -89,6 +89,8 @@ check "$(moved)" "0,0" "click does not move the window"
 finish
 check "$(field paused)" "False" "left clicks do not pause"
 
+# Leaves room for the 1.5 s idle hide after a 2.5 s drag.
+AFTER=11
 start drag-picture
 "$OUT/drag_event" $((X + W / 2)) $((Y + H * 60 / 100)) $((X + W / 2 - 70)) $((Y + H * 60 / 100 + 50)) 125 20
 sleep 0.3
@@ -104,6 +106,7 @@ print('     timeline:', ', '.join('%s@%.2f' % (k, t - ev[0][0]) for t, k in ev))
 sys.exit(0 if sum(k == 'hidden' for _, k in ev) == 2 else 1)
 PY
 
+AFTER=7
 start drag-letterbox
 "$OUT/drag_event" $((X + W / 2)) $((Y + H - 14)) $((X + W / 2 + 60)) $((Y + H - 54)) 30 16
 sleep 0.3

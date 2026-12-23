@@ -44,9 +44,11 @@ struct PlayerDragSurface: NSViewRepresentable {
         }
 
         override func mouseDragged(with event: NSEvent) {
-            guard tracker.move(to: event.locationInWindow),
-                  let window, let downEvent,
-                  !window.styleMask.contains(.fullScreen)
+            // Checked before the tracker: a full-screen window cannot move, so a
+            // click that slips a few points there is still a click.
+            guard let window, let downEvent,
+                  !window.styleMask.contains(.fullScreen),
+                  tracker.move(to: event.locationInWindow)
             else { return }
             onDragChanged?(true)
             // The window server takes over from here and usually swallows the
