@@ -33,19 +33,16 @@ struct PlayerView: View {
                 .id(ObjectIdentifier(player.engine))
                 .ignoresSafeArea()
 
-            // A left click on the picture is the most basic player gesture:
-            // play/pause and bring the controls back. Without it a paused
-            // player — whose panel and cursor have both auto-hidden — is an
-            // unresponsive black rectangle. `MPVGLView.hitTest` returns nil, so
-            // this layer is the only left-click target; the chrome sits above
-            // it in the ZStack and still wins hit-testing.
-            Color.clear
-                .contentShape(Rectangle())
-                .ignoresSafeArea()
-                .onTapGesture {
-                    player.togglePlayPause(userInitiated: true)
-                    player.showControlsTemporarily()
-                }
+            // The left button never changes playback: a click brings the controls
+            // back and a drag moves the window (right click and Space toggle).
+            // `MPVGLView.hitTest` returns nil, so this layer is the only
+            // left-click target; the chrome sits above it in the ZStack and
+            // still wins hit-testing.
+            PlayerDragSurface(
+                onClick: { player.showControlsTemporarily() },
+                onDragChanged: { player.setChromeHold("window-drag", $0) }
+            )
+            .ignoresSafeArea()
 
             if player.showControls {
                 // Infuse shows its panel with no fade-in (`animated:NO`) and
@@ -1268,7 +1265,13 @@ private struct FolderListOverlay: View {
         ZStack(alignment: .trailing) {
             Color.black.opacity(0.2)
                 .ignoresSafeArea()
-                .onTapGesture { player.showFolderList = false }
+                .allowsHitTesting(false)
+            // The dimmed picture still drags the window; a click closes the list.
+            PlayerDragSurface(
+                onClick: { player.showFolderList = false },
+                onDragChanged: { player.setChromeHold("window-drag", $0) }
+            )
+            .ignoresSafeArea()
 
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
