@@ -57,6 +57,8 @@ struct PlayerCacheHUD: View {
                     guard player.isNetworkStalled else { return }
                     player.play(userInitiated: true)
                 }
+                // Otherwise the picture underneath stays draggable.
+                .allowsHitTesting(player.isNetworkStalled)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(player.isNetworkStalled ? "\(title)。点按或按空格重试" : title)
                 .transition(.opacity)
