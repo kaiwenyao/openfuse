@@ -93,6 +93,9 @@ VIEWS = [
      "ImageTags": {"Primary": "lib-folder"}, "BackdropImageTags": ["lib-folder"]},
 ]
 
+ITEMS_DELAY = 0.0
+FAIL_ONCE: dict = {}
+
 PEOPLE = [
     {"Id": "p1", "Name": "Martin Freeman", "Role": "Lester Nygaard", "Type": "Actor", "PrimaryImageTag": "p1"},
     {"Id": "p2", "Name": "Billy Bob Thornton", "Role": "Lorne Malvo", "Type": "Actor", "PrimaryImageTag": "p2"},
@@ -315,6 +318,9 @@ class Handler(BaseHTTPRequestHandler):
         items_match = re.match(r"/Users/[^/]+/Items/?$", path)
         if items_match:
             parent = (parse_qs(parsed.query).get("ParentId") or [""])[0]
+            time.sleep(ITEMS_DELAY)
+            if FAIL_ONCE.pop(parent, None):
+                self.json({}, 500); return
             items = items_for(parent)
             self.json({"Items": items, "TotalRecordCount": len(items)}); return
         item_match = re.match(r"/Users/[^/]+/Items/([^/]+)$", path)
@@ -333,7 +339,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--video", default=os.path.join(ROOT, "..", "Fixtures", "generated", "openfuse-fixture.mkv"))
+    parser.add_argument("--items-delay", type=float, default=0.0, help="sleep before answering a folder listing")
+    parser.add_argument("--fail-once", action="append", default=[], help="answer 500 to the first listing of this parent id")
     args = parser.parse_args()
+    ITEMS_DELAY = max(0.0, args.items_delay)
+    FAIL_ONCE = {parent: True for parent in args.fail_once}
     ensure_assets(os.path.abspath(args.video))
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(server.server_address[1], flush=True)

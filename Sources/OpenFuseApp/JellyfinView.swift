@@ -8,7 +8,11 @@ struct JellyfinBrowserView: View {
 
     @State private var path: [JellyfinItem] = []
     @State private var entries: [JellyfinItem] = []
-    @State private var isLoading = false
+    /// Busy from the click until the listing is on screen (or failed).
+    @State private var folderLoad = FolderLoadState<[JellyfinItem]>()
+    @State private var hasLoaded = false
+    /// See `WebDAVBrowserView.focusToRestore`.
+    @State private var focusToRestore: String?
     @State private var errorMessage: String?
     @State private var jellyfinGridWidth: CGFloat = 0
     /// Roving focus across the library grid (see `GridFocus.swift`).
@@ -16,7 +20,7 @@ struct JellyfinBrowserView: View {
     @State private var detailItemID: String?
     @State private var detailEpisodeID: String?
 
-    private var currentParentID: String? { path.last?.id }
+    private var isLoading: Bool { folderLoad.isBusy }
 
     var body: some View {
         Group {
@@ -25,11 +29,7 @@ struct JellyfinBrowserView: View {
                     source: source,
                     itemID: detailItemID,
                     initialEpisodeID: detailEpisodeID,
-                    onBack: {
-                        self.detailItemID = nil
-                        self.detailEpisodeID = nil
-                        model.setJellyfinDetailSelection(source: source, detailItemID: nil)
-                    }
+                    onBack: closeDetail
                 )
             } else {
                 content
@@ -47,13 +47,13 @@ struct JellyfinBrowserView: View {
             path = model.jellyfinPath(for: source)
             detailItemID = model.jellyfinDetailItemID(for: source)
             detailEpisodeID = model.jellyfinSelectedEpisodeID(for: source)
+            if detailItemID == nil { reload() }
         }
         .onChange(of: path) { _, newValue in
             model.setJellyfinPath(newValue, for: source)
         }
-        .task(id: currentParentID ?? "root") {
-            guard detailItemID == nil else { return }
-            await load()
+        .task(id: folderLoad.generation) { [generation = folderLoad.generation] in
+            await load(generation)
         }
     }
 
@@ -63,24 +63,24 @@ struct JellyfinBrowserView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
             Button {
-                if detailItemID != nil {
-                    detailItemID = nil
-                    detailEpisodeID = nil
-                    model.setJellyfinDetailSelection(source: source, detailItemID: nil)
-                } else if path.isEmpty {
-                    model.route = .home
-                } else {
-                    path.removeLast()
-                }
+                goBack()
             } label: {
-                Label(isAtRoot ? "关闭来源" : "返回上一级", systemImage: "chevron.left")
+                Label(backLabel, systemImage: "chevron.left")
             }
-            .help(isAtRoot ? "关闭来源" : "返回上一级")
+            .help(backLabel)
         }
         if detailItemID == nil {
+            if let kind = folderLoad.request?.kind, kind != .enter {
+                ToolbarItem(placement: .primaryAction) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .padding(.horizontal, 8)
+                        .accessibilityLabel("正在读取目录")
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    Task { await load() }
+                    reload()
                 } label: {
                     Label("刷新内容", systemImage: "arrow.clockwise")
                 }
@@ -92,14 +92,14 @@ struct JellyfinBrowserView: View {
 
     private var pathBar: some View {
         HStack(spacing: 5) {
-            pathSegment(source.name, isCurrent: false) { path = [] }
+            pathSegment(source.name, isCurrent: false) { leave(to: []) }
             ForEach(Array(path.enumerated()), id: \.element.id) { index, item in
                 Image(systemName: "chevron.right")
                     .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(Theme.secondary)
                     .accessibilityHidden(true)
                 pathSegment(item.name, isCurrent: index == path.count - 1) {
-                    path = Array(path.prefix(through: index))
+                    leave(to: Array(path.prefix(through: index)))
                 }
             }
             Spacer(minLength: 0)
@@ -108,6 +108,7 @@ struct JellyfinBrowserView: View {
         .frame(height: 30)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
+        .disabled(isLoading)
     }
 
     private func pathSegment(_ title: String, isCurrent: Bool, action: @escaping () -> Void) -> some View {
@@ -129,7 +130,7 @@ struct JellyfinBrowserView: View {
             } description: {
                 Text(errorMessage)
             } actions: {
-                Button("重试") { Task { await load() } }
+                Button("重试") { reload() }
                     .secondaryActionStyle()
                     .controlSize(.large)
             }
@@ -189,9 +190,12 @@ struct JellyfinBrowserView: View {
     private func card(_ entry: JellyfinItem) -> some View {
         Button {
             if entry.isFolder {
-                guard !isLoading, path.last?.id != entry.id else { return }
-                path.append(entry)
-            } else if entry.isPlayable {
+                let focus = focusedEntryID
+                guard path.last?.id != entry.id,
+                      folderLoad.enter(path + [entry], itemID: entry.id) else { return }
+                focusToRestore = focus
+                FolderAnnouncement.opening(entry.name)
+            } else if entry.isPlayable, !isLoading {
                 detailItemID = entry.id
                 detailEpisodeID = entry.itemType == "Episode" ? entry.id : nil
                 model.setJellyfinDetailSelection(
@@ -214,6 +218,7 @@ struct JellyfinBrowserView: View {
                         placeholder(entry)
                     }
                 }
+                .folderProgress(folderLoad.isLoading(entry.id))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.name)
                         .font(.headline)
@@ -232,6 +237,7 @@ struct JellyfinBrowserView: View {
         .buttonStyle(.plain)
         .cardHover(name: entry.name)
         .disabled(!entry.isFolder && !entry.isPlayable)
+        .folderBlocked(isLoading, isLoading: folderLoad.isLoading(entry.id))
         .accessibilityLabel("\(entry.name) \(entry.subtitle)")
     }
 
@@ -239,20 +245,83 @@ struct JellyfinBrowserView: View {
         ArtworkPlaceholder(systemImage: entry.isFolder ? "folder" : "film")
     }
 
-    private func load() async {
-        isLoading = true
-        errorMessage = nil
-        do {
-            if let parent = currentParentID {
-                entries = try await model.loadJellyfinItems(source: source, parentID: parent)
+    /// Loads the folder on screen again.
+    private func reload() {
+        focusToRestore = focusedEntryID
+        folderLoad.supersede(with: path, kind: .reload)
+    }
+
+    private func restoreFocus() {
+        guard let focus = focusToRestore else { return }
+        DispatchQueue.main.async { focusedEntryID = focus }
+    }
+
+    private func leave(to target: [JellyfinItem]) {
+        guard !isLoading, target != path else { return }
+        folderLoad.supersede(with: target, kind: .leave)
+    }
+
+    private func closeDetail() {
+        detailItemID = nil
+        detailEpisodeID = nil
+        model.setJellyfinDetailSelection(source: source, detailItemID: nil)
+        // The page was restored straight into the detail: the folder behind it
+        // has never been listed.
+        if !hasLoaded { reload() }
+    }
+
+    private var backLabel: String {
+        if detailItemID == nil, folderLoad.request?.kind == .enter { return "取消打开" }
+        return isAtRoot ? "关闭来源" : "返回上一级"
+    }
+
+    /// See `WebDAVBrowserView.goBack`.
+    private func goBack() {
+        guard detailItemID == nil else { return closeDetail() }
+        switch folderLoad.backStep(current: path) {
+        case .cancel:
+            folderLoad.cancel()
+            FolderAnnouncement.cancelled()
+            restoreFocus()
+        case .up(let target):
+            if target.isEmpty {
+                model.route = .home
             } else {
-                entries = try await model.loadJellyfinViews(source: source)
+                folderLoad.supersede(with: Array(target.dropLast()), kind: .leave)
+            }
+        }
+    }
+
+    /// Path and entries change together once the listing has arrived, so a
+    /// cancelled or late request leaves the folder on screen untouched.
+    private func load(_ generation: Int) async {
+        guard let request = folderLoad.request, request.id == generation else { return }
+        let result: Result<[JellyfinItem], Error>
+        do {
+            if let parent = request.target.last {
+                result = .success(try await model.loadJellyfinItems(source: source, parentID: parent.id))
+            } else {
+                result = .success(try await model.loadJellyfinViews(source: source))
             }
         } catch {
+            result = .failure(error)
+        }
+        guard folderLoad.finish(generation) != nil, !Task.isCancelled else { return }
+        hasLoaded = true
+        path = request.target
+        if request.kind == .reload { restoreFocus() }
+        switch result {
+        case .success(let items):
+            errorMessage = nil
+            entries = items
+            if request.kind != .reload {
+                FolderAnnouncement.opened(path.last?.name ?? source.name, count: items.count)
+            }
+        case .failure(let error):
             errorMessage = error.localizedDescription
             entries = []
+            FolderAnnouncement.failed("无法读取媒体库，\(error.localizedDescription)")
         }
-        isLoading = false
     }
 }
 

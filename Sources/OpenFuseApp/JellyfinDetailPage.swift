@@ -32,6 +32,10 @@ struct JellyfinDetailPage: View {
     @State private var errorMessage: String?
     @State private var showMediaInfo = false
     @State private var selectionToken = UUID()
+    /// Busy while the episodes of another season load; the strip on screen
+    /// stays, but nothing in it can be clicked.
+    @State private var seasonLoad = FolderLoadState<JellyfinItem>()
+    @State private var failedSeason: JellyfinItem?
 
     private var currentItem: JellyfinItem { item ?? placeholderItem }
     private var placeholderItem: JellyfinItem {
@@ -113,6 +117,9 @@ struct JellyfinDetailPage: View {
         .background(Theme.background.ignoresSafeArea())
         .artworkUnderToolbar()
         .task { await loadInitial() }
+        .task(id: seasonLoad.generation) { [generation = seasonLoad.generation] in
+            await loadSeason(generation)
+        }
     }
 
     // MARK: - Hero
@@ -262,11 +269,16 @@ struct JellyfinDetailPage: View {
     @ViewBuilder
     private var seasonSelector: some View {
         if seasons.count > 1 {
+            if seasonLoad.isBusy {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel("正在读取分集")
+            }
             Picker("季", selection: Binding(
-                get: { selectedSeasonID ?? seasons[0].id },
+                get: { seasonLoad.request?.target.id ?? selectedSeasonID ?? seasons[0].id },
                 set: { id in
                     guard id != selectedSeasonID, let season = seasons.first(where: { $0.id == id }) else { return }
-                    Task { await selectSeason(season) }
+                    selectSeason(season)
                 }
             )) {
                 ForEach(seasons) { season in
@@ -275,6 +287,7 @@ struct JellyfinDetailPage: View {
             }
             .labelsHidden()
             .fixedSize()
+            .disabled(seasonLoad.isBusy)
             .accessibilityLabel("选择季")
         }
     }
@@ -285,6 +298,17 @@ struct JellyfinDetailPage: View {
                 seasonSelector
             }
             .padding(.horizontal, Metrics.pageInset)
+
+            if let failedSeason {
+                HStack(spacing: 8) {
+                    Label("无法读取「\(failedSeason.name)」", systemImage: "wifi.exclamationmark")
+                        .foregroundStyle(Theme.warning)
+                    Button("重试") { selectSeason(failedSeason) }
+                        .buttonStyle(.link)
+                }
+                .font(.callout)
+                .padding(.horizontal, Metrics.pageInset)
+            }
 
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -318,6 +342,7 @@ struct JellyfinDetailPage: View {
         let selected = episode.id == selectedEpisodeID
         let progress = watchProgress(episode)
         return Button {
+            guard !seasonLoad.isBusy else { return }
             Task { await selectEpisode(episode) }
         } label: {
             VStack(alignment: .leading, spacing: 8) {
@@ -348,6 +373,7 @@ struct JellyfinDetailPage: View {
         }
         .cardHover(name: episode.name)
         .buttonStyle(.plain)
+        .folderBlocked(seasonLoad.isBusy)
         .accessibilityLabel("\(episode.episodeLabel ?? "") \(episode.name)")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -556,10 +582,13 @@ struct JellyfinDetailPage: View {
                     : (episodes.first(where: { $0.id == base.id })?.id ?? episodes.first?.id ?? base.id)
                 if let selectedEpisodeID,
                    let selected = episodes.first(where: { $0.id == selectedEpisodeID }) {
-                    item = (try? await model.loadJellyfinItem(source: source, itemID: selectedEpisodeID)) ?? selected
+                    let detail = (try? await model.loadJellyfinItem(source: source, itemID: selectedEpisodeID)) ?? selected
+                    guard selectionToken == token else { return }
+                    item = detail
                 }
             }
-            guard selectionToken == token else { return }
+            // Left while this was loading: the page must not be remembered as open.
+            guard selectionToken == token, !Task.isCancelled else { return }
             model.setJellyfinDetailSelection(
                 source: source,
                 detailItemID: itemID,
@@ -574,22 +603,47 @@ struct JellyfinDetailPage: View {
         isLoading = false
     }
 
-    private func selectSeason(_ season: JellyfinItem) async {
+    private func selectSeason(_ season: JellyfinItem) {
+        guard seasonLoad.enter(season, itemID: season.id) else { return }
+        failedSeason = nil
+        FolderAnnouncement.opening(season.name)
+    }
+
+    /// The season changes together with its episodes. Leaving the page cancels
+    /// the request, and a failure keeps the season that was on screen.
+    private func loadSeason(_ generation: Int) async {
+        guard let season = seasonLoad.request?.target, seasonLoad.request?.id == generation else { return }
+        let result: Result<[JellyfinItem], Error>
+        do {
+            result = .success(try await model.loadJellyfinItems(source: source, parentID: season.id))
+        } catch {
+            result = .failure(error)
+        }
+        guard seasonLoad.finish(generation) != nil, !Task.isCancelled else { return }
+        switch result {
+        case .success(let items):
+            // Only the listing blocks; the first episode's details do not.
+            showSeason(season, episodes: items)
+        case .failure(let error):
+            failedSeason = season
+            FolderAnnouncement.failed("无法读取\(season.name)，\(error.localizedDescription)")
+        }
+    }
+
+    private func showSeason(_ season: JellyfinItem, episodes seasonEpisodes: [JellyfinItem]) {
         let token = UUID()
         selectionToken = token
         selectedSeasonID = season.id
-        episodes = []
-        let seasonEpisodes = (try? await model.loadJellyfinItems(source: source, parentID: season.id)) ?? []
-        guard selectionToken == token else { return }
         episodes = seasonEpisodes.filter { $0.itemType == "Episode" }
             .sorted { ($0.indexNumber ?? 0) < ($1.indexNumber ?? 0) }
         guard let first = episodes.first else {
             selectedEpisodeID = nil
             playback = nil
+            isPlaybackLoading = false
             return
         }
         selectedEpisodeID = first.id
-        item = (try? await model.loadJellyfinItem(source: source, itemID: first.id)) ?? first
+        // Saved before the requests: afterwards the page may already be closed.
         model.setJellyfinDetailSelection(
             source: source,
             detailItemID: itemID,
@@ -597,15 +651,20 @@ struct JellyfinDetailPage: View {
             episodeID: first.id,
             mediaSourceID: model.jellyfinSelectedMediaSourceID(for: source)
         )
-        await loadPlaybackAndExtras(for: currentItem)
+        Task {
+            let detail = (try? await model.loadJellyfinItem(source: source, itemID: first.id)) ?? first
+            guard selectionToken == token else { return }
+            item = detail
+            await loadPlaybackAndExtras(for: currentItem)
+        }
     }
 
     private func selectEpisode(_ episode: JellyfinItem) async {
+        failedSeason = nil
         guard episode.id != selectedEpisodeID else { return }
         let token = UUID()
         selectionToken = token
         selectedEpisodeID = episode.id
-        item = (try? await model.loadJellyfinItem(source: source, itemID: episode.id)) ?? episode
         model.setJellyfinDetailSelection(
             source: source,
             detailItemID: itemID,
@@ -613,6 +672,9 @@ struct JellyfinDetailPage: View {
             episodeID: episode.id,
             mediaSourceID: model.jellyfinSelectedMediaSourceID(for: source)
         )
+        let detail = (try? await model.loadJellyfinItem(source: source, itemID: episode.id)) ?? episode
+        guard selectionToken == token else { return }
+        item = detail
         await loadPlaybackAndExtras(for: currentItem)
     }
 

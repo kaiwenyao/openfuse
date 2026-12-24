@@ -77,6 +77,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     rate_bytes = 0
     first_byte_delay = 0.0
     propfind_delay = 0.0
+    slow_dirs: dict = {}
+    fail_dirs: dict = {}
     stall_after_bytes = 0
     stall_seconds = 0.0
     display_mode = "base"
@@ -142,6 +144,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.propfind_delay > 0:
             time.sleep(self.propfind_delay)
         rel = self.relpath()
+        if rel in self.slow_dirs:
+            time.sleep(self.slow_dirs[rel])
+        if self.fail_dirs.get(rel, 0) > 0:
+            self.fail_dirs[rel] -= 1
+            self.send_body(500, b"simulated failure", "text/plain")
+            return
         full = self.fullpath(rel)
         if not os.path.exists(full):
             self.send_body(404, b"not found", "text/plain")
@@ -254,6 +262,10 @@ def main() -> int:
                         help="throttle GET bodies to this many bytes per second (0 = unlimited)")
     parser.add_argument("--propfind-delay", type=float, default=0.0,
                         help="sleep before answering PROPFIND")
+    parser.add_argument("--slow-dir", action="append", default=[], metavar="PATH=SECONDS",
+                        help="sleep before answering PROPFIND for this root-relative directory (repeatable)")
+    parser.add_argument("--fail-dir", action="append", default=[], metavar="PATH=COUNT",
+                        help="answer 500 to the first COUNT PROPFINDs of this directory (repeatable)")
     parser.add_argument("--first-byte-delay", type=float, default=0.0,
                         help="sleep this many seconds before answering GET (simulates a slow origin)")
     parser.add_argument("--stall-after-bytes", type=int, default=0,
@@ -274,6 +286,8 @@ def main() -> int:
     Handler.rate_bytes = max(0, args.rate_bytes)
     Handler.first_byte_delay = max(0.0, args.first_byte_delay)
     Handler.propfind_delay = max(0.0, args.propfind_delay)
+    Handler.slow_dirs = {p: float(v) for p, _, v in (item.rpartition("=") for item in args.slow_dir)}
+    Handler.fail_dirs = {p: int(v) for p, _, v in (item.rpartition("=") for item in args.fail_dir)}
     Handler.stall_after_bytes = max(0, args.stall_after_bytes)
     Handler.stall_seconds = max(0.0, args.stall_seconds)
     Handler.display_mode = args.displayname_mode

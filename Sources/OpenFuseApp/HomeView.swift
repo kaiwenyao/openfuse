@@ -349,6 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
            let theme = AppTheme(rawValue: rawTheme) {
             AppTheme.persist(theme)
         }
+        AcceptanceUIScript.runIfRequested()
         if let captureUI = value(after: "--capture-ui", in: arguments) {
             let delayed = value(after: "--ui-after", in: arguments).flatMap(Double.init) ?? 2.5
             let preferKey = arguments.contains("--capture-sheet")
