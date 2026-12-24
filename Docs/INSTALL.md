@@ -3,13 +3,16 @@
 ## 一行安装 / 升级
 
 ```bash
-curl -fL --proto '=https' --proto-redir '=https' \
-  -o install-openfuse-macos.sh \
-  https://github.com/kaiwenyao/openfuse/releases/latest/download/install-openfuse-macos.sh \
-  && bash install-openfuse-macos.sh
+curl -fsSL https://github.com/kaiwenyao/openfuse/releases/latest/download/install-openfuse-macos.sh | bash
 ```
 
-离线安装（已有 ZIP）：
+带参数安装，例如装到用户目录：
+
+```bash
+curl -fsSL https://github.com/kaiwenyao/openfuse/releases/latest/download/install-openfuse-macos.sh | bash -s -- --prefix ~/Applications
+```
+
+离线安装（已有 ZIP 和安装脚本）：
 
 ```bash
 bash install-openfuse-macos.sh --app OpenFuse-macos.zip
