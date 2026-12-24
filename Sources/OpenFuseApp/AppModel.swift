@@ -482,7 +482,10 @@ final class AppModel: ObservableObject {
                 sourceID: sourceID, directoryPath: directory, fileName: (path as NSString).lastPathComponent,
                 matchTitle: match?.title, matchYear: match?.year
             )
-            let parsed = VideoNaming.parse(fileName: (path as NSString).lastPathComponent, parentFolder: directory)
+            let parsed = VideoNaming.parse(
+                fileName: (path as NSString).lastPathComponent, parentFolder: directory,
+                bare: metadata?.work.kind == .series ? .all : .none
+            )
             if let season = parsed.season, let episode = parsed.episode,
                let found = metadata?.episode(season: season, number: episode),
                let still = found.stillURL {
@@ -558,7 +561,7 @@ final class AppModel: ObservableObject {
         }
         do {
             beginPlaybackSession()
-            let item = try MediaItem.local(url: url)
+            let item = try MediaItem.local(url: url, roots: localRoots.map(\.path))
             startPlayer(with: item)
         } catch {
             statusMessage = "无法读取文件：\(error.localizedDescription)"
@@ -992,7 +995,9 @@ final class AppModel: ObservableObject {
         }
         guard sessionIsCurrent(token) else { return }
         let subtitles = WebDAVClient.subtitleTracks(for: entry, siblings: directoryEntries)
-        var item = MediaItem.webdav(source: source, entry: entry, subtitles: subtitles, password: password)
+        var item = MediaItem.webdav(
+            source: source, entry: entry, subtitles: subtitles, password: password, siblings: directoryEntries
+        )
         let localized = await localizedWebDAVTitle(source: source, entry: entry)
         guard sessionIsCurrent(token) else { return }
         if let localized { item.title = localized }
@@ -1020,7 +1025,9 @@ final class AppModel: ObservableObject {
             )
         }
         guard let metadata = known else { return nil }
-        let parsed = VideoNaming.parse(fileName: entry.baseName, parentFolder: parent)
+        let parsed = VideoNaming.parse(
+            fileName: entry.baseName, parentFolder: parent, bare: metadata.work.kind == .series ? .all : .none
+        )
         if let season = parsed.season, let number = parsed.episode,
            let episode = metadata.episode(season: season, number: number) {
             return "\(episode.label) — \(episode.title)"
@@ -1438,9 +1445,11 @@ final class AppModel: ObservableObject {
             smbStreamServer?.stop()
             smbStreamServer = nil
             var subtitles: [SubtitleTrack] = []
+            var siblingNames: [String] = []
             let directory = (path as NSString).deletingLastPathComponent
             let videoBase = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
             if let siblings = try? client.list(path: directory.isEmpty ? "/" : directory) {
+                siblingNames = siblings.filter { !$0.isDirectory }.map(\.name)
                 let cache = supportDirectory.appendingPathComponent("SMBSubtitleCache", isDirectory: true)
                 try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
                 for entry in siblings where !entry.isDirectory {
@@ -1480,7 +1489,8 @@ final class AppModel: ObservableObject {
                 title: title,
                 size: size,
                 playbackURL: server.url,
-                subtitles: subtitles
+                subtitles: subtitles,
+                siblingNames: siblingNames
             )
             guard sessionIsCurrent(token) else {
                 server.stop()
@@ -2781,7 +2791,8 @@ final class AppModel: ObservableObject {
 
     func mergedEpisodes(for group: LibraryGroup) -> [MergedLibraryEpisode] {
         (try? LibraryAggregation.mergedEpisodes(
-            group: group, store: libraryStore, metadataLanguage: MetadataLanguage.current().identifier
+            group: group, store: libraryStore, metadataLanguage: MetadataLanguage.current().identifier,
+            overrides: libraryOverrides
         )) ?? []
     }
 
@@ -3316,7 +3327,7 @@ final class AppModel: ObservableObject {
         var label = ""
         switch item.origin {
         case .local(let url):
-            videos = FolderVideoBuilder.local(currentURL: url)
+            videos = FolderVideoBuilder.local(currentURL: url, roots: localRoots.map(\.path))
             label = "同文件夹 · \(videos.count) 个视频"
         case .webdav:
             if let siblings {
@@ -3373,7 +3384,8 @@ final class AppModel: ObservableObject {
         for index in videos.indices {
             let parsed = VideoNaming.parse(
                 fileName: videos[index].fileName,
-                parentFolder: directory
+                parentFolder: directory,
+                bare: metadata.work.kind == .series ? .all : .none
             )
             guard let season = parsed.season, let number = parsed.episode,
                   let episode = metadata.episode(season: season, number: number) else { continue }

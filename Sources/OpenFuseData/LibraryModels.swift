@@ -230,6 +230,8 @@ public struct ParsedMediaName: Equatable, Sendable {
     public var year: Int?
     public var season: Int?
     public var episode: Int?
+    /// The name is only a position; the folder made it an episode.
+    var isBareName = false
 }
 
 public enum MediaNameParser {

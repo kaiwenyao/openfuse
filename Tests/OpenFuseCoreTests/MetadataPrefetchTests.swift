@@ -158,6 +158,37 @@ final class MetadataPrefetchTests: XCTestCase {
         XCTAssertEqual(requests, [])
     }
 
+    func testFolderOfBareNumbersIsOneShow() async throws {
+        let server = FakeServer(["狂飙/01.mp4": "", "狂飙/02.mp4": "", "狂飙/花絮.mp4": "", "电影/300.mkv": "", "电影/1917.mkv": ""])
+        let resolver = CountingResolver()
+        let store = try LibraryStore(directory: directory)
+        let snapshot = try await list(server)
+        try store.replace(source: SourceIndexer.library(from: snapshot, source: source, reader: server))
+        let metadata = service(resolver)
+        _ = try await pass(server, metadata, store).run(snapshot: snapshot) { _ in }
+        let shows = await resolver.seriesQueries
+        XCTAssertEqual(shows.map(\.title), ["狂飙"])
+        XCTAssertEqual(shows.map(\.season), [1])
+        let works = try store.works()
+        let show = try XCTUnwrap(works.first { $0.kind == .series })
+        XCTAssertEqual(works.filter { $0.kind == .movie }.count, 3)
+        XCTAssertEqual(try store.workMetadata(language: language)[show.id]?.overview, "狂飙 第1季简介")
+        XCTAssertEqual(Set(try store.episodeMetadata(workID: show.id, language: language).values.map(\.title)), ["第1集名", "第2集名"])
+
+        // The folder page and the player find the same entry, asking nobody.
+        let before = await resolver.queryCount
+        let entries = try await server.listDirectory("狂飙").filter { $0.name != "花絮.mp4" }
+        let opened = await DirectoryMetadataResolver(service: metadata, reader: server, sourceID: source.id)
+            .metadata(path: "狂飙", entries: entries)
+        XCTAssertEqual(opened?.episode(season: 1, number: 2)?.title, "第2集名")
+        let played = await metadata.cachedMetadata(sourceID: source.id, directoryPath: "狂飙", fileName: "02.mp4")
+        XCTAssertEqual(played?.episode(season: 1, number: 2)?.title, "第2集名")
+        let film = await metadata.cachedMetadata(sourceID: source.id, directoryPath: "电影", fileName: "300.mkv")
+        XCTAssertEqual(film?.work.kind, .movie)
+        let after = await resolver.queryCount
+        XCTAssertEqual(after, before)
+    }
+
     func testSecondPassAsksNothingAndNewFileCostsOneLookup() async throws {
         let server = FakeServer(library)
         let resolver = CountingResolver()
@@ -381,11 +412,11 @@ final class MetadataPrefetchTests: XCTestCase {
             "Shows/Alpha/Season 01": ["Shows/Alpha/Season 01/Alpha S01E01.mkv"],
             "Movies/a": ["Movies/a/Film (2020) 1080p.mkv"], "Movies/b": ["Movies/b/Film.2020.2160p.mkv"],
             "Course": ["Course/01.mp4", "Course/02.mp4", "Course/第3集.mp4"],
-            "300": ["300/300.mkv"],
+            "300": ["300/300.mkv"], "下载": ["下载/01.mp4", "下载/02.mp4", "下载/第3集.mp4"],
         ])
-        XCTAssertEqual(plan.jobs.map(\.key), ["series|alpha", "movie|300", "movie|film|2020"])
+        XCTAssertEqual(plan.jobs.map(\.key), ["series|alpha", "series|course", "movie|300", "movie|film|2020"])
         XCTAssertEqual(plan.jobs[0].units.map(\.directory), ["Shows/Alpha/Season 01", "Shows/Alpha/Season 02"])
-        XCTAssertEqual(plan.jobs[2].units.count, 2)
+        XCTAssertEqual(plan.jobs[3].units.count, 2)
         XCTAssertEqual(plan.unsearchable, 3)
     }
 

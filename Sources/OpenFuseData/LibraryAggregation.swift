@@ -53,10 +53,12 @@ public struct MergedLibraryEpisode: Identifiable, Sendable {
 public enum LibraryAggregation {
     /// - Parameter metadataLanguage: also show downloaded episode titles and
     ///   introductions in this language.
+    /// - Parameter overrides: the user's corrections, by work ID.
     public static func mergedEpisodes(
         group: LibraryGroup,
         store: LibraryStore,
-        metadataLanguage: String? = nil
+        metadataLanguage: String? = nil,
+        overrides: [String: LibraryOverride] = [:]
     ) throws -> [MergedLibraryEpisode] {
         struct Bucket {
             var season: Int
@@ -70,7 +72,7 @@ public enum LibraryAggregation {
         for work in group.works {
             let downloaded = try metadataLanguage.map { try store.episodeMetadata(workID: work.id, language: $0) } ?? [:]
             for stored in try store.episodes(workID: work.id) {
-                let episode = downloaded[stored.id].map(stored.applying) ?? stored
+                let episode = (downloaded[stored.id].map(stored.applying) ?? stored).applyingFilmOverride(overrides)
                 let key = "\(episode.seasonNumber)|\(episode.episodeNumber)"
                 var bucket = buckets[key] ?? Bucket(
                     season: episode.seasonNumber,

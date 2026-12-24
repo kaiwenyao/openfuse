@@ -96,17 +96,22 @@ public struct MediaItem: Sendable {
         self.seriesTitle = seriesTitle
     }
 
-    public static func local(url: URL) throws -> MediaItem {
+    /// - Parameter roots: the library's local root folders.
+    public static func local(url: URL, roots: [String] = []) throws -> MediaItem {
         let fingerprint = try MediaFingerprint(url: url)
+        let folder = url.standardizedFileURL.deletingLastPathComponent().path
+        let bare = BareEpisodeNames.local(
+            fileNames: (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [], folder: folder, roots: roots
+        )
         return MediaItem(
             title: DisplayTitle.make(from: url),
             playbackURL: url,
             fingerprint: fingerprint,
             subtitles: SubtitleCatalog.discover(for: url),
             origin: .local(url),
-            seriesKey: MediaItem.seriesKey(path: url.path),
-            episodeLabel: MediaItem.episodeLabel(path: url.path),
-            seriesTitle: MediaItem.seriesTitle(path: url.path)
+            seriesKey: MediaItem.seriesKey(path: url.path, bare: bare),
+            episodeLabel: MediaItem.episodeLabel(path: url.path, bare: bare),
+            seriesTitle: MediaItem.seriesTitle(path: url.path, bare: bare)
         )
     }
 
@@ -117,9 +122,11 @@ public struct MediaItem: Sendable {
         title: String,
         size: Int64,
         playbackURL: URL,
-        subtitles: [SubtitleTrack] = []
+        subtitles: [SubtitleTrack] = [],
+        siblingNames: [String] = []
     ) -> MediaItem {
-        MediaItem(
+        let bare = BareEpisodeNames(fileNames: siblingNames, folder: (path as NSString).deletingLastPathComponent)
+        return MediaItem(
             title: title,
             playbackURL: playbackURL,
             fingerprint: MediaFingerprint(
@@ -131,9 +138,9 @@ public struct MediaItem: Sendable {
             httpHeaders: [],
             origin: .smb(sourceID: source.id, path: path, cachedURL: playbackURL),
             sourceName: source.name,
-            seriesKey: MediaItem.seriesKey(path: path, sourceID: source.id),
-            episodeLabel: MediaItem.episodeLabel(path: path),
-            seriesTitle: MediaItem.seriesTitle(path: path)
+            seriesKey: MediaItem.seriesKey(path: path, sourceID: source.id, bare: bare),
+            episodeLabel: MediaItem.episodeLabel(path: path, bare: bare),
+            seriesTitle: MediaItem.seriesTitle(path: path, bare: bare)
         )
     }
     #endif
@@ -174,8 +181,12 @@ public struct MediaItem: Sendable {
         source: WebDAVSource,
         entry: RemoteEntry,
         subtitles: [SubtitleTrack],
-        password: String
+        password: String,
+        siblings: [RemoteEntry] = []
     ) -> MediaItem {
+        let bare = BareEpisodeNames(
+            fileNames: siblings.map(\.name), folder: (entry.path as NSString).deletingLastPathComponent
+        )
         let title = DisplayTitle.make(fromName: entry.fileBaseName)
         let token = Data("\(source.username):\(password)".utf8).base64EncodedString()
         let key = "webdav://\(source.id)/\(entry.path)"
@@ -192,9 +203,9 @@ public struct MediaItem: Sendable {
             httpHeaders: source.username.isEmpty ? [] : ["Authorization: Basic \(token)"],
             origin: .webdav(sourceID: source.id, path: entry.path, url: entry.url),
             sourceName: source.name,
-            seriesKey: MediaItem.seriesKey(path: entry.path, sourceID: source.id),
-            episodeLabel: MediaItem.episodeLabel(path: entry.path),
-            seriesTitle: MediaItem.seriesTitle(path: entry.path)
+            seriesKey: MediaItem.seriesKey(path: entry.path, sourceID: source.id, bare: bare),
+            episodeLabel: MediaItem.episodeLabel(path: entry.path, bare: bare),
+            seriesTitle: MediaItem.seriesTitle(path: entry.path, bare: bare)
         )
     }
 }
@@ -264,18 +275,19 @@ public struct JellyfinPlaybackContext: Sendable {
 }
 
 public extension MediaItem {
-    static func episodeLabel(path: String) -> String? {
+    static func episodeLabel(path: String, bare: BareEpisodeNames = .none) -> String? {
         let url = URL(fileURLWithPath: path)
         let parsed = VideoNaming.parse(
             fileName: url.lastPathComponent,
-            parentFolder: url.deletingLastPathComponent().path
+            parentFolder: url.deletingLastPathComponent().path,
+            bare: bare
         )
         guard let season = parsed.season, let episode = parsed.episode else { return nil }
         return String(format: "S%02dE%02d", season, episode)
     }
 
-    static func seriesKey(path: String, sourceID: String? = nil) -> String? {
-        guard let folder = seriesFolder(path: path) else { return nil }
+    static func seriesKey(path: String, sourceID: String? = nil, bare: BareEpisodeNames = .none) -> String? {
+        guard let folder = seriesFolder(path: path, bare: bare) else { return nil }
         if let sourceID {
             return "\(sourceID)|\(folder)"
         }
@@ -283,16 +295,16 @@ public extension MediaItem {
     }
 
     /// Show folder for an episode file, skipping a `Season 01`-style folder.
-    static func seriesTitle(path: String) -> String? {
-        guard let folder = seriesFolder(path: path) else { return nil }
+    static func seriesTitle(path: String, bare: BareEpisodeNames = .none) -> String? {
+        guard let folder = seriesFolder(path: path, bare: bare) else { return nil }
         let name = (folder as NSString).lastPathComponent
         return name.isEmpty ? nil : name
     }
 
-    private static func seriesFolder(path: String) -> String? {
+    private static func seriesFolder(path: String, bare: BareEpisodeNames) -> String? {
         let nsPath = path as NSString
         var folder = nsPath.deletingLastPathComponent
-        let parsed = VideoNaming.parse(fileName: nsPath.lastPathComponent, parentFolder: folder)
+        let parsed = VideoNaming.parse(fileName: nsPath.lastPathComponent, parentFolder: folder, bare: bare)
         guard parsed.season != nil, parsed.episode != nil else { return nil }
         if VideoNaming.seasonNumber(fromFolder: (folder as NSString).lastPathComponent) != nil {
             folder = (folder as NSString).deletingLastPathComponent

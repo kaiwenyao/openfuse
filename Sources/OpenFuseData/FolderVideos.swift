@@ -91,7 +91,8 @@ public enum VideoNaming {
         "mkv", "mp4", "m4v", "mov", "ts", "m2ts", "webm", "avi", "flv", "wmv", "iso", "mpg", "mpeg",
     ]
 
-    public static func parse(fileName: String, parentFolder: String) -> Parsed {
+    /// - Parameter bare: what the rest of the folder says about names like "01.mp4".
+    public static func parse(fileName: String, parentFolder: String, bare: BareEpisodeNames = .none) -> Parsed {
         let base = (fileName as NSString).deletingPathExtension
         var parsed = Parsed()
         parsed.resolution = resolution(in: base)
@@ -115,11 +116,22 @@ public enum VideoNaming {
             parsed.episode = episode
             parsed.episodeTitle = episodeTitle(in: base, after: match[0])
             parsed.showTitle = showName(parentFolder: parentFolder)
+        } else if let found = bare.episode(in: fileName) {
+            parsed.season = seasonNumber(fromFolder: (parentFolder as NSString).lastPathComponent) ?? 1
+            parsed.episode = found.number
+            parsed.episodeTitle = found.title
+            parsed.showTitle = showName(parentFolder: parentFolder)
         }
 
         parsed.year = year(in: base) ?? year(in: parentFolder)
         if parsed.season == nil {
             parsed.movieTitle = cleanedTitle(base)
+            // "1917.mkv", "2012 (2009).mkv": the title is a year itself.
+            if parsed.movieTitle?.isEmpty == true, let title = year(in: base) {
+                parsed.movieTitle = String(title)
+                let rest = base.range(of: String(title)).map { String(base[$0.upperBound...]) } ?? ""
+                parsed.year = year(in: rest) ?? year(in: parentFolder)
+            }
         }
         return parsed
     }
@@ -209,18 +221,22 @@ public enum VideoNaming {
 }
 
 public enum FolderVideoBuilder {
-    public static func local(currentURL: URL) -> [FolderVideo] {
+    /// - Parameter roots: the library's local root folders.
+    public static func local(currentURL: URL, roots: [String] = []) -> [FolderVideo] {
         let folder = currentURL.deletingLastPathComponent()
         let files = (try? FileManager.default.contentsOfDirectory(
             at: folder,
             includingPropertiesForKeys: [.isRegularFileKey],
             options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants]
         )) ?? []
+        let bare = BareEpisodeNames.local(
+            fileNames: files.map(\.lastPathComponent), folder: folder.standardizedFileURL.path, roots: roots
+        )
         var videos: [FolderVideo] = []
         for file in files {
             guard VideoNaming.videoExtensions.contains(file.pathExtension.lowercased()) else { continue }
             guard (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile != false else { continue }
-            let parsed = VideoNaming.parse(fileName: file.lastPathComponent, parentFolder: folder.path)
+            let parsed = VideoNaming.parse(fileName: file.lastPathComponent, parentFolder: folder.path, bare: bare)
             videos.append(make(
                 path: file.standardizedFileURL.path,
                 fileName: file.lastPathComponent,
@@ -236,13 +252,10 @@ public enum FolderVideoBuilder {
     public static func webdav(entries: [RemoteEntry], currentPath: String, sourceID: String? = nil) -> [FolderVideo] {
         let parent = (currentPath as NSString).deletingLastPathComponent
         var videos: [FolderVideo] = []
-        for entry in entries {
-            guard !entry.isDirectory, entry.isPlayableVideo else { continue }
-            guard (entry.path as NSString).deletingLastPathComponent == parent else { continue }
-            let parsed = VideoNaming.parse(
-                fileName: entry.name,
-                parentFolder: parent
-            )
+        let playable = entries.filter {
+            !$0.isDirectory && $0.isPlayableVideo && ($0.path as NSString).deletingLastPathComponent == parent
+        }
+        for (entry, parsed) in VideoNaming.parse(playable, in: parent) {
             videos.append(make(
                 path: entry.path,
                 fileName: entry.name,

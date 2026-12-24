@@ -231,9 +231,7 @@ public actor RemoteMetadataService {
         let playable = entries.filter { !$0.isDirectory && $0.isPlayableVideo }
         guard !playable.isEmpty else { return nil }
 
-        let parsed = playable.map {
-            ($0, VideoNaming.parse(fileName: $0.name, parentFolder: directoryPath))
-        }
+        let parsed = VideoNaming.parse(playable, in: directoryPath)
         let episodic = parsed.filter { $0.1.season != nil && $0.1.episode != nil }
         let kind: LibraryKind = episodic.isEmpty ? .movie : .series
         if kind == .movie, playable.count > 1 {
@@ -544,8 +542,7 @@ public actor RemoteMetadataService {
         matchYear: Int? = nil,
         refresh: MetadataRefresh = .whenStale
     ) -> DirectoryMetadata? {
-        let parsed = entries.filter { !$0.isDirectory && $0.isPlayableVideo }
-            .map { ($0, VideoNaming.parse(fileName: $0.name, parentFolder: directoryPath)) }
+        let parsed = VideoNaming.parse(entries.filter { !$0.isDirectory && $0.isPlayableVideo }, in: directoryPath)
         let episodic = parsed.filter { $0.1.season != nil && $0.1.episode != nil }
         let keys = cacheKeys(
             sourceID: sourceID, directoryPath: directoryPath, parsed: parsed, language: language.identifier,
@@ -569,9 +566,16 @@ public actor RemoteMetadataService {
         directoryPath: String,
         fileName: String? = nil,
         matchTitle: String? = nil,
-        matchYear: Int? = nil
+        matchYear: Int? = nil,
+        season: Int? = nil
     ) -> DirectoryMetadata? {
         let key: String?
+        // "01.mp4" is an episode when its folder was resolved as a show.
+        if let fileName, BareEpisodeNames.all.episode(in: fileName) != nil,
+           let show = cachedMetadata(
+               sourceID: sourceID, directoryPath: directoryPath, matchTitle: matchTitle, matchYear: matchYear,
+               season: VideoNaming.seasonNumber(fromFolder: (directoryPath as NSString).lastPathComponent) ?? 1
+           ), show.work.kind == .series { return show }
         if let fileName {
             let path = directoryPath.isEmpty ? fileName : directoryPath + "/" + fileName
             let entry = RemoteEntry(path: path, name: fileName, url: URL(fileURLWithPath: "/"), isDirectory: false)
@@ -585,7 +589,7 @@ public actor RemoteMetadataService {
                 sourceID: sourceID,
                 kind: .series,
                 title: VideoNaming.showName(parentFolder: directoryPath),
-                season: VideoNaming.seasonNumber(fromFolder: (directoryPath as NSString).lastPathComponent),
+                season: season ?? VideoNaming.seasonNumber(fromFolder: (directoryPath as NSString).lastPathComponent),
                 year: VideoNaming.year(in: directoryPath),
                 language: language.identifier,
                 matchTitle: matchTitle,

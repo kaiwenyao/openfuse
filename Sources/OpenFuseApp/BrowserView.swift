@@ -11,6 +11,8 @@ struct WebDAVBrowserView: View {
 
     @State private var nav = RemotePathState()
     @State private var entries: [RemoteEntry] = []
+    /// Kept with `entries`, so a row does not have to look at the whole folder.
+    @State private var bareEpisodes = BareEpisodeNames.none
     @State private var isLoading = false
     @State private var errorMessage: String?
     /// What the error page can offer besides 重试; a lost password gets the
@@ -390,8 +392,8 @@ struct WebDAVBrowserView: View {
 
     private var episodeEntries: [RemoteEntry] {
         entries.filter { $0.isPlayableVideo }.sorted {
-            let a = VideoNaming.parse(fileName: $0.name, parentFolder: currentPath)
-            let b = VideoNaming.parse(fileName: $1.name, parentFolder: currentPath)
+            let a = VideoNaming.parse(fileName: $0.name, parentFolder: currentPath, bare: bareEpisodes)
+            let b = VideoNaming.parse(fileName: $1.name, parentFolder: currentPath, bare: bareEpisodes)
             return (a.episode ?? 0) < (b.episode ?? 0)
         }
     }
@@ -689,7 +691,7 @@ struct WebDAVBrowserView: View {
     /// Shown while an episode picture loads or when it cannot: the episode
     /// number, so a season strip is still readable with no network at all.
     private func stillPlaceholder(for entry: RemoteEntry) -> some View {
-        let parsed = VideoNaming.parse(fileName: entry.name, parentFolder: currentPath)
+        let parsed = VideoNaming.parse(fileName: entry.name, parentFolder: currentPath, bare: bareEpisodes)
         return EpisodeStripCard.placeholder(episodeNumber: parsed.episode)
     }
 
@@ -706,7 +708,7 @@ struct WebDAVBrowserView: View {
     }
 
     private func episodeTitle(_ entry: RemoteEntry, metadata: DirectoryMetadata) -> String {
-        let parsed = VideoNaming.parse(fileName: entry.name, parentFolder: currentPath)
+        let parsed = VideoNaming.parse(fileName: entry.name, parentFolder: currentPath, bare: bareEpisodes)
         if let season = parsed.season, let number = parsed.episode,
            let found = metadata.episode(season: season, number: number) {
             return "\(found.label) — \(found.title)"
@@ -715,12 +717,12 @@ struct WebDAVBrowserView: View {
     }
 
     private func technicalLine(for entry: RemoteEntry) -> String {
-        let parsed = VideoNaming.parse(fileName: entry.name, parentFolder: currentPath)
+        let parsed = VideoNaming.parse(fileName: entry.name, parentFolder: currentPath, bare: bareEpisodes)
         return [byteString(entry.size), parsed.resolution].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func episodeCard(_ entry: RemoteEntry, metadata: DirectoryMetadata) -> some View {
-        let parsed = VideoNaming.parse(fileName: entry.name, parentFolder: currentPath)
+        let parsed = VideoNaming.parse(fileName: entry.name, parentFolder: currentPath, bare: bareEpisodes)
         let found = parsed.season.flatMap { season in parsed.episode.flatMap { metadata.episode(season: season, number: $0) } }
         return EpisodeStripCard(
             source: source,
@@ -854,7 +856,7 @@ struct WebDAVBrowserView: View {
                             Text("文件夹")
                         } else if let episode = metadataEpisode(for: entry), let overview = episode.overview, !overview.isEmpty {
                             Text(overview).lineLimit(1)
-                            if let resolution = VideoNaming.parse(fileName: entry.name, parentFolder: currentPath).resolution {
+                            if let resolution = VideoNaming.parse(fileName: entry.name, parentFolder: currentPath, bare: bareEpisodes).resolution {
                                 Text(resolution)
                             }
                         } else if let work = metadataWork(for: entry), let overview = work.overview, !overview.isEmpty {
@@ -929,6 +931,7 @@ struct WebDAVBrowserView: View {
             let listing = try await model.loadDirectory(source: source, path: path)
             guard loadToken == token else { return }
             entries = listing
+            bareEpisodes = BareEpisodeNames(fileNames: listing.filter { !$0.isDirectory }.map(\.name), folder: path)
             writeDebugBrowser()
         } catch {
             guard loadToken == token else { return }
@@ -1100,7 +1103,7 @@ struct WebDAVBrowserView: View {
 
     private func metadataEpisode(for entry: RemoteEntry) -> DirectoryEpisodeMetadata? {
         guard entry.isPlayableVideo, let directoryMetadata else { return nil }
-        let parsed = VideoNaming.parse(fileName: entry.name, parentFolder: currentPath)
+        let parsed = VideoNaming.parse(fileName: entry.name, parentFolder: currentPath, bare: bareEpisodes)
         guard let season = parsed.season, let episode = parsed.episode else { return nil }
         return directoryMetadata.episode(season: season, number: episode)
     }

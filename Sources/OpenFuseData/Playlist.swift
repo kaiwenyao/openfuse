@@ -12,10 +12,23 @@ public enum PlaylistOrder {
         let videos = siblings
             .filter { !$0.isDirectory && $0.isPlayableVideo }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        guard let index = videos.firstIndex(where: { $0.path == entry.path }),
-              index + 1 < videos.count
+        // "第十集" and "EP3" beside "04" do not sort by name.
+        let folder = (entry.path as NSString).deletingLastPathComponent
+        var ordered = videos
+        if BareEpisodeNames(fileNames: videos.map(\.name), folder: folder) != .none {
+            let episodes = VideoNaming.parse(videos, in: folder).enumerated()
+                .filter { $0.element.1.episode != nil }
+                .sorted {
+                    ($0.element.1.season ?? 0, $0.element.1.episode ?? 0, $0.offset)
+                        < ($1.element.1.season ?? 0, $1.element.1.episode ?? 0, $1.offset)
+                }
+                .map(\.element.0)
+            if episodes.contains(where: { $0.path == entry.path }) { ordered = episodes }
+        }
+        guard let index = ordered.firstIndex(where: { $0.path == entry.path }),
+              index + 1 < ordered.count
         else { return nil }
-        return videos[index + 1]
+        return ordered[index + 1]
     }
 
     /// Next episode of the same season, ordered by episode number.

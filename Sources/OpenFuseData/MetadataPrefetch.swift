@@ -25,8 +25,8 @@ public struct MetadataPrefetchJob: Equatable, Sendable {
 
 public struct MetadataPrefetchPlan: Equatable, Sendable {
     public var jobs: [MetadataPrefetchJob] = []
-    /// Works whose files have no title to search for ("01.mp4"). They count as
-    /// not matched without asking anyone.
+    /// Files with no title to search for, like "01.mp4" in a folder that does
+    /// not name a show either. They count as not matched without asking anyone.
     public var unsearchable = 0
 }
 
@@ -36,10 +36,13 @@ public enum MetadataPrefetchPlanner {
         var series: [String: [(season: Int, unit: MetadataPrefetchUnit)]] = [:]
         var movies: [String: [MetadataPrefetchUnit]] = [:]
         for (directory, paths) in directories.sorted(by: { $0.key < $1.key }) {
+            let positions = BareEpisodeNames.positions(
+                fileNames: paths.map { ($0 as NSString).lastPathComponent }, folder: directory
+            )
             for (key, season, unit) in units(directory: directory, paths: paths) {
                 if let season {
                     series[key, default: []].append((season, unit))
-                } else if isSearchable(key, siblings: paths.count) {
+                } else if isSearchable(key, path: unit.paths[0], positions: positions) {
                     movies[key, default: []].append(unit)
                 } else {
                     plan.unsearchable += 1
@@ -58,11 +61,14 @@ public enum MetadataPrefetchPlanner {
         var episodes: [String: [Int: [String]]] = [:]
         var titles: [String: String] = [:]
         var result: [(key: String, season: Int?, unit: MetadataPrefetchUnit)] = []
+        let bare = BareEpisodeNames(fileNames: paths.map { ($0 as NSString).lastPathComponent }, folder: directory)
         for path in paths.sorted() {
             let name = (path as NSString).lastPathComponent
-            let parsed = VideoNaming.parse(fileName: name, parentFolder: directory)
+            let parsed = VideoNaming.parse(fileName: name, parentFolder: directory, bare: bare)
             if let season = parsed.season, parsed.episode != nil {
-                let title = MediaNameParser.parse(fileURL: URL(fileURLWithPath: "/" + path), relativePath: path).showTitle
+                let title = bare.episode(in: name) != nil
+                    ? parsed.showTitle ?? ""
+                    : MediaNameParser.parse(fileURL: URL(fileURLWithPath: "/" + path), relativePath: path).showTitle
                 let key = title.lowercased()
                 titles[key] = titles[key] ?? title
                 episodes[key, default: [:]][season, default: []].append(path)
@@ -106,13 +112,13 @@ public enum MetadataPrefetchPlanner {
         return folder.isEmpty || !names.contains { $0.contains(folder) || folder.contains($0) }
     }
 
-    /// "01", "第3集" and "EP12" are positions, not titles. A lone "300.mkv" is
-    /// a film.
-    static func isSearchable(_ key: String, siblings: Int) -> Bool {
+    /// "01", "第3集" and "EP12" are positions, not titles. "300.mkv" is a film
+    /// unless its folder counts through.
+    static func isSearchable(_ key: String, path: String, positions: BareEpisodeNames) -> Bool {
         let title = key.split(separator: "|").first.map(String.init) ?? ""
         guard !title.isEmpty else { return false }
         if title.range(of: #"^(第\s*\d+\s*[集话話期]|(ep?|episode)\s*\d+)$"#, options: .regularExpression) != nil { return false }
-        return siblings == 1 || title.range(of: #"^\d{1,3}$"#, options: .regularExpression) == nil
+        return positions.episode(in: (path as NSString).lastPathComponent) == nil
     }
 }
 

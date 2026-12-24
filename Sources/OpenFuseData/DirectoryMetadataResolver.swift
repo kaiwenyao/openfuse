@@ -105,10 +105,7 @@ public struct DirectoryMetadataResolver: Sendable {
             matchTitle: matchTitle, matchYear: matchYear, refresh: refresh
         ) { return cached }
 
-        let isEpisodic = videos.contains {
-            let parsed = VideoNaming.parse(fileName: $0.name, parentFolder: path)
-            return parsed.season != nil && parsed.episode != nil
-        }
+        let isEpisodic = VideoNaming.parse(videos, in: path).contains { $0.1.season != nil && $0.1.episode != nil }
         var above = parentEntries ?? []
         let parentPath = (path as NSString).deletingLastPathComponent
         if parentEntries == nil, !parentPath.isEmpty, parentPath != path {
