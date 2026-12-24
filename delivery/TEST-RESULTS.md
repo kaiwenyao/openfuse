@@ -1,5 +1,14 @@
 # OpenFuse macOS 交付验证
 
+## 0.12.1 断线处理
+
+- 构建提交 `8498904`，Apple Silicon，验证环境为 macOS 27.3。
+- `swift test` 344 项，0 失败，2 项实网用例按设计跳过。
+- 发布包内的应用通过 `run-stream-drop`：断线后停在本集、不标已看、保留进度；重试从断点继续；服务器仍不可用时可再次重试；正常播完标为已看并播放下一集。`run-loading-speed`、`run-subtitle-offset`、`run-folder-blocking` 同时通过。
+- ZIP 完整性、SHA-256、管道安装到临时目录、`codesign --verify --deep --strict` 通过，没有指向 Homebrew 的依赖。
+- 未验证：Plex 与 SMB 断线。
+- SHA-256 为 `2bb6700d2f07cbabec68fc6b2d496cd0f0c44bd1c1c8964f56bc1012f11d0cc2`。
+
 ## 0.12.0 播放操作、加载反馈与影视资料
 
 - 构建提交 `148c355`，Apple Silicon，验证环境为 macOS 27.3。
