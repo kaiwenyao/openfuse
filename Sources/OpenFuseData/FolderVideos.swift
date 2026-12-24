@@ -140,8 +140,9 @@ public enum VideoNaming {
         let path = parentFolder as NSString
         var name = path.lastPathComponent
         if seasonNumber(fromFolder: name) != nil {
-            name = (parentFolder as NSString).deletingLastPathComponent
-            name = (name as NSString).lastPathComponent
+            let above = ((parentFolder as NSString).deletingLastPathComponent as NSString).lastPathComponent
+            // "美剧/第一季 绝命毒师": the show follows the season.
+            if !BareEpisodeNames.isGeneric(above) || BareEpisodeNames.isOnlySeason(name) { name = above }
         }
         name = name.replacingOccurrences(of: #"\s*\((19|20)\d{2}\)\s*$"#, with: "", options: .regularExpression)
         return name.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -78,7 +78,13 @@ public struct BareEpisodeNames: Equatable, Sendable {
     }
 
     private static let quality = try! NSRegularExpression(
-        pattern: #"(?i)[\[【(（][^\]】)）]*[\]】)）]|(?:^|[\s._-]+)(?:2160p|1080p|720p|576p|480p|4k|uhd|hd|bluray|blu-ray|web-?dl|webrip|remux|x26[45]|h\.?26[45]|hevc|av1|aac|dts|hdr)(?![a-z0-9]).*$"#
+        pattern: #"(?i)[\[【(（][^\]】)）]*[\]】)）]|[\s._-]+(?:2160p|1080p|720p|576p|480p|4k|uhd|hd|bluray|blu-ray|web-?dl|webrip|remux|x26[45]|h\.?26[45]|hevc|av1|aac|dts|hdr)(?![a-z0-9]).*$"#
+    )
+    private static let leadingQuality = try! NSRegularExpression(
+        pattern: #"(?i)^(?:(?:2160p|1080p|720p|576p|480p|4k|uhd|hd|bluray|blu-ray|web-?dl|webrip|remux|x26[45]|hevc|hdr)(?![a-z0-9])[\s._-]*)+"#
+    )
+    private static let onlySeason = try! NSRegularExpression(
+        pattern: #"(?i)^(?:(?:season|s)[\s._-]*\d+|第\s*[\d０-９一二三四五六七八九十]+\s*季)$"#
     )
     private static let chinese = try! NSRegularExpression(pattern: #"^第\s*(\d{1,4}|[一二三四五六七八九十]{1,3})\s*[集话話期回](.*)$"#)
     private static let latin = try! NSRegularExpression(pattern: #"(?i)^(?:ep?|episode)[\s._-]*(\d{1,4})$"#)
@@ -88,7 +94,7 @@ public struct BareEpisodeNames: Equatable, Sendable {
 
     /// Without brackets, quality tags and "全39集".
     static func withoutLabels(_ name: String) -> String {
-        remove(episodeCount, from: remove(quality, from: name))
+        remove(episodeCount, from: remove(quality, from: remove(leadingQuality, from: name)))
     }
 
     private static func remove(_ labels: NSRegularExpression, from text: String) -> String {
@@ -102,7 +108,7 @@ public struct BareEpisodeNames: Equatable, Sendable {
         base = String(String.UnicodeScalarView(base.unicodeScalars.map { scalar in
             (0xFF10...0xFF19).contains(scalar.value) ? Unicode.Scalar(UInt8(scalar.value - 0xFF10 + 48)) : scalar
         }))
-        base = remove(quality, from: base)
+        base = remove(quality, from: remove(leadingQuality, from: base))
         let range = NSRange(base.startIndex..., in: base)
         if let match = chinese.firstMatch(in: base, range: range),
            let digits = Range(match.range(at: 1), in: base), let rest = Range(match.range(at: 2), in: base),
@@ -167,7 +173,7 @@ public struct BareEpisodeNames: Equatable, Sendable {
     /// "第一部", "上", "国语中字": which part or version this is, not of what.
     /// Two shows with such a folder each would become one.
     private static let partOrVersion = try! NSRegularExpression(pattern:
-        #"^(?:第\s*[\d一二三四五六七八九十百]+\s*[季部章卷辑輯篇集回期]|[上中下前后後][部集篇卷季]?|(?:[国國粤粵英日韩韓中双雙原][语語文英字]|中英|字幕|配音|[中双雙无無内內外]?[字挂掛嵌]|版|[高超蓝藍标標]清|原声|原聲|[\s._&+-])+)$"#)
+        #"^(?:第\s*[\d一二三四五六七八九十百]+\s*[季部章卷辑輯篇集回期]|[上中下前后後][部集篇卷季]?|(?:[国國粤粵英日韩韓中双雙原][语語文英字]|中英|字幕|配音|[中双雙无無内內外]?[字挂掛嵌]|版|[高超蓝藍标標]清|高码率|高碼率|原声|原聲|[\s._&+-])+)$"#)
 
     private static func canNameShow(_ folder: String) -> Bool {
         let name = VideoNaming.showName(parentFolder: folder)
@@ -175,8 +181,17 @@ public struct BareEpisodeNames: Equatable, Sendable {
         guard VideoNaming.seasonNumber(fromFolder: name) == nil, !MediaNameParser.clean(title).isEmpty,
               partOrVersion.firstMatch(in: title, range: NSRange(title.startIndex..., in: title)) == nil
         else { return false }
-        let letters = String(String.UnicodeScalarView(title.lowercased().unicodeScalars.filter(CharacterSet.letters.contains)))
-        return !letters.isEmpty && !genericNames.contains(letters)
+        return !isGeneric(title)
+    }
+
+    static func isGeneric(_ name: String) -> Bool {
+        let letters = String(String.UnicodeScalarView(name.lowercased().unicodeScalars.filter(CharacterSet.letters.contains)))
+        return letters.isEmpty || genericNames.contains(letters)
+    }
+
+    static func isOnlySeason(_ folder: String) -> Bool {
+        let name = withoutLabels(folder)
+        return onlySeason.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) != nil
     }
 }
 

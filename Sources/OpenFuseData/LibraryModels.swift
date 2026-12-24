@@ -284,7 +284,9 @@ public enum MediaNameParser {
             let prefix = String(base[..<matchRange.lowerBound])
             var show = clean(prefix)
             // "Show/Season 01/S01E01.mkv" names the show two levels up.
-            if show.isEmpty, VideoNaming.seasonNumber(fromFolder: parent) != nil { show = clean(grandparent) }
+            if show.isEmpty, VideoNaming.seasonNumber(fromFolder: parent) != nil {
+                show = clean(VideoNaming.showName(parentFolder: grandparent + "/" + parent))
+            }
             if show.isEmpty { show = clean(parent) }
             if show.isEmpty { show = clean(grandparent) }
             let suffix = String(base[matchRange.upperBound...])

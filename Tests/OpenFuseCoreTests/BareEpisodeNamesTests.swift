@@ -94,7 +94,7 @@ final class BareEpisodeNamesTests: XCTestCase {
                        "1080P 国语中字", "1080P中字", "HD国语", "4K 高清", "4K高码率"] {
             XCTAssertFalse(isShow(["01.mp4", "02.mp4"], in: "甲剧/\(folder)"), folder)
         }
-        for folder in ["中国", "英雄", "上海滩", "外科风云", "双城记", "日语课"] {
+        for folder in ["中国", "英雄", "上海滩", "外科风云", "双城记", "日语课", "4K 狂飙", "HD狂飙", "[4K]狂飙"] {
             XCTAssertTrue(isShow(["01.mp4", "02.mp4"], in: folder), folder)
         }
     }
@@ -115,6 +115,14 @@ final class BareEpisodeNamesTests: XCTestCase {
         for name in ["S4 League", "S1mone", "Seasons", "第一季度", "Season 1984", "狂飙 第二季"] {
             XCTAssertNil(VideoNaming.seasonNumber(fromFolder: name), name)
         }
+    }
+
+    func testShowNamedAfterTheSeason() {
+        XCTAssertEqual(VideoNaming.showName(parentFolder: "美剧/第一季 绝命毒师"), "第一季 绝命毒师")
+        XCTAssertEqual(VideoNaming.showName(parentFolder: "美剧/绝命毒师/第一季 国语"), "绝命毒师")
+        XCTAssertEqual(VideoNaming.showName(parentFolder: "TV/Season 1"), "TV")
+        let library = scan(["美剧/第一季 绝命毒师/S01E01.mkv", "美剧/第一季 风骚律师/S01E01.mkv"])
+        XCTAssertEqual(library.works.count, 2)
     }
 
     func testDatesAreNotEpisodes() {
