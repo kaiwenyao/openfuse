@@ -94,7 +94,8 @@ public final class MPVEngine: @unchecked Sendable {
     /// Fired once when `eof-reached` becomes true. With `keep-open=yes` mpv keeps
     /// the last frame on screen instead of emitting end-file, so this is the
     /// signal the player uses to mark an episode finished and move to the next.
-    public var onEOFReached: (() -> Void)?
+    /// A dropped connection raises it too; `PlaybackEndPolicy` tells them apart.
+    public var onEOFReached: ((PlaybackEndSnapshot) -> Void)?
     public var onLog: ((String) -> Void)?
     public var onRenderContextReady: (() -> Void)?
     /// End of the demuxer cache in seconds (kept for the playhead clock).
@@ -725,11 +726,22 @@ public final class MPVEngine: @unchecked Sendable {
             guard property.format == MPV_FORMAT_FLAG, let value = property.data else { return }
             let reached = value.assumingMemoryBound(to: Int32.self).pointee != 0
             if reached {
-                DispatchQueue.main.async { [weak self] in self?.onEOFReached?() }
+                let end = endSnapshot()
+                DispatchQueue.main.async { [weak self] in self?.onEOFReached?(end) }
             }
         default:
             break
         }
+    }
+
+    private func endSnapshot() -> PlaybackEndSnapshot {
+        PlaybackEndSnapshot(
+            position: timePosition ?? snapshot.position,
+            duration: getPropertyString("duration").flatMap(Double.init) ?? 0,
+            bytePosition: getPropertyString("stream-pos").flatMap(Int64.init),
+            byteSize: getPropertyString("file-size").flatMap(Int64.init),
+            fileFormat: getPropertyString("file-format")
+        )
     }
 
     /// Reads mpv's `demuxer-cache-state` node (JSON) and publishes a snapshot
