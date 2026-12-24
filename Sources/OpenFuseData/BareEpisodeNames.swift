@@ -48,7 +48,7 @@ public struct BareEpisodeNames: Equatable, Sendable {
         let numbers = spelled.union(digits)
         let isSeason = VideoNaming.seasonNumber(fromFolder: (folder as NSString).lastPathComponent) != nil
         // "0501", "0502": home videos named by date.
-        let areDates = hasFourDigits && (numbers.min() ?? 0) >= 100
+        let areDates = !isSeason && hasFourDigits && (numbers.min() ?? 0) >= 100
         let acceptsDigits = !digits.isEmpty && !areDates
             && isSeries(numbers, hinted: isPadded || !spelled.isEmpty, inSeasonFolder: isSeason)
         return BareEpisodeNames(
@@ -78,7 +78,7 @@ public struct BareEpisodeNames: Equatable, Sendable {
     }
 
     private static let quality = try! NSRegularExpression(
-        pattern: #"(?i)[\[【(（][^\]】)）]*[\]】)）]|[\s._-]+(?:2160p|1080p|720p|576p|480p|4k|uhd|hd|bluray|blu-ray|web-?dl|webrip|remux|x26[45]|h\.?26[45]|hevc|av1|aac|dts|hdr)(?![a-z0-9]).*$"#
+        pattern: #"(?i)[\[【(（][^\]】)）]*[\]】)）]|(?:^|[\s._-]+)(?:2160p|1080p|720p|576p|480p|4k|uhd|hd|bluray|blu-ray|web-?dl|webrip|remux|x26[45]|h\.?26[45]|hevc|av1|aac|dts|hdr)(?![a-z0-9]).*$"#
     )
     private static let chinese = try! NSRegularExpression(pattern: #"^第\s*(\d{1,4}|[一二三四五六七八九十]{1,3})\s*[集话話期回](.*)$"#)
     private static let latin = try! NSRegularExpression(pattern: #"(?i)^(?:ep?|episode)[\s._-]*(\d{1,4})$"#)
@@ -88,9 +88,12 @@ public struct BareEpisodeNames: Equatable, Sendable {
 
     /// Without brackets, quality tags and "全39集".
     static func withoutLabels(_ name: String) -> String {
-        [quality, episodeCount].reduce(name) { text, labels in
-            labels.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
-        }.trimmingCharacters(in: separators)
+        remove(episodeCount, from: remove(quality, from: name))
+    }
+
+    private static func remove(_ labels: NSRegularExpression, from text: String) -> String {
+        labels.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
+            .trimmingCharacters(in: separators)
     }
 
     private static func position(_ fileName: String) -> Position? {
@@ -99,7 +102,7 @@ public struct BareEpisodeNames: Equatable, Sendable {
         base = String(String.UnicodeScalarView(base.unicodeScalars.map { scalar in
             (0xFF10...0xFF19).contains(scalar.value) ? Unicode.Scalar(UInt8(scalar.value - 0xFF10 + 48)) : scalar
         }))
-        base = withoutLabels(base)
+        base = remove(quality, from: base)
         let range = NSRange(base.startIndex..., in: base)
         if let match = chinese.firstMatch(in: base, range: range),
            let digits = Range(match.range(at: 1), in: base), let rest = Range(match.range(at: 2), in: base),
@@ -178,6 +181,38 @@ public struct BareEpisodeNames: Equatable, Sendable {
 }
 
 extension BareEpisodeNames {
+    /// The library title of every folder that holds bare names, by folder.
+    ///
+    /// The library joins equal titles, and an unknown label ("甲剧/珍藏" and
+    /// "乙剧/珍藏") must not make two shows one: with both claiming the same
+    /// episode, the wrong video would play. The later folder then adds the name
+    /// of the one above it.
+    static func showTitles(_ folders: [String: (names: BareEpisodeNames, files: [String])]) -> [String: String] {
+        var shows: [String: [String]] = [:]
+        for folder in folders.keys where folders[folder]?.names != BareEpisodeNames.none {
+            let isSeason = VideoNaming.seasonNumber(fromFolder: (folder as NSString).lastPathComponent) != nil
+            shows[isSeason ? (folder as NSString).deletingLastPathComponent : folder, default: []].append(folder)
+        }
+        var claimed: [String: Set<String>] = [:]
+        var titles: [String: String] = [:]
+        for (show, seasons) in shows.sorted(by: { $0.key < $1.key }) {
+            var episodes = Set<String>()
+            for folder in seasons {
+                guard let (names, files) = folders[folder] else { continue }
+                let season = VideoNaming.seasonNumber(fromFolder: (folder as NSString).lastPathComponent) ?? 1
+                episodes.formUnion(files.compactMap { names.episode(in: $0).map { "\(season)|\($0.number)" } })
+            }
+            var title = MediaNameParser.clean(VideoNaming.showName(parentFolder: show))
+            let above = (show as NSString).deletingLastPathComponent
+            if claimed[title.lowercased()]?.isDisjoint(with: episodes) == false, canNameShow(above) {
+                title = MediaNameParser.clean(VideoNaming.showName(parentFolder: above)) + " " + title
+            }
+            claimed[title.lowercased(), default: []].formUnion(episodes)
+            for folder in seasons { titles[folder] = title }
+        }
+        return titles
+    }
+
     /// For a local file, whose folder is known by its full path: the part below
     /// the library root it belongs to, as the scan of that root sees it.
     static func local(fileNames: [String], folder: String, roots: [String]) -> BareEpisodeNames {

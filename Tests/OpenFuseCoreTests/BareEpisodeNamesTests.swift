@@ -84,16 +84,36 @@ final class BareEpisodeNamesTests: XCTestCase {
     }
 
     func testFolderOfASeasonPartOrVersionJoinsNoShows() {
-        for folder in ["第一季 1080p", "第一季 4K", "Season 1 1080p", "第1季 全39集", "第二十一季", "第一季 (2023)", "S01.2160p.WEB-DL"] {
+        for folder in ["第一季 1080p", "第一季 4K", "Season 1 1080p", "第1季 全39集", "第二十一季", "第一季 (2023)", "S01.2160p.WEB-DL",
+                       "第一季 国语中字", "第一季 更新至12集", "第一季上", "Season 1 Complete", "S01 Complete"] {
             let library = scan(["甲剧", "乙剧"].flatMap { ["剧/\($0)/\(folder)/01.mp4", "剧/\($0)/\(folder)/02.mp4"] })
             XCTAssertEqual(Set(library.works.map(\.title)), ["甲剧", "乙剧"], folder)
             XCTAssertEqual(library.works.flatMap(\.seasons).map(\.number), folder == "第二十一季" ? [21, 21] : [1, 1], folder)
         }
-        for folder in ["第一部", "第一章", "Part 1", "Vol.2", "上", "下部", "国语中字", "粤语 双字", "WEB-DL", "2160p HEVC", "[1080p]", "全39集"] {
+        for folder in ["第一部", "第一章", "Part 1", "Vol.2", "上", "下部", "国语中字", "粤语 双字", "WEB-DL", "2160p HEVC", "[1080p]", "全39集",
+                       "1080P 国语中字", "1080P中字", "HD国语", "4K 高清", "4K高码率"] {
             XCTAssertFalse(isShow(["01.mp4", "02.mp4"], in: "甲剧/\(folder)"), folder)
         }
         for folder in ["中国", "英雄", "上海滩", "外科风云", "双城记", "日语课"] {
             XCTAssertTrue(isShow(["01.mp4", "02.mp4"], in: folder), folder)
+        }
+    }
+
+    func testUnknownLabelDoesNotJoinTwoShows() {
+        let library = scan(["甲剧", "乙剧"].flatMap { ["\($0)/珍藏/01.mp4", "\($0)/珍藏/02.mp4"] })
+        XCTAssertEqual(library.works.count, 2)
+        XCTAssertEqual(Set(library.works.map(\.title)).count, 2, "equal titles would be grouped again")
+        XCTAssertEqual(library.works.flatMap(\.seasons).map(\.episodes.count), [2, 2])
+        // Copies of one show sorted by quality are versions of it.
+        XCTAssertEqual(scan(["4K/狂飙/01.mp4", "4K/狂飙/02.mp4", "1080p/狂飙/01.mp4", "1080p/狂飙/02.mp4"]).works.map(\.title), ["狂飙"])
+    }
+
+    func testSeasonFolders() {
+        for (name, season) in [("Season 1", 1), ("S02", 2), ("第十二季", 12), ("第二季 中英字幕", 2), ("season_3", 3)] {
+            XCTAssertEqual(VideoNaming.seasonNumber(fromFolder: name), season, name)
+        }
+        for name in ["S4 League", "S1mone", "Seasons", "第一季度", "Season 1984", "狂飙 第二季"] {
+            XCTAssertNil(VideoNaming.seasonNumber(fromFolder: name), name)
         }
     }
 
@@ -107,6 +127,7 @@ final class BareEpisodeNamesTests: XCTestCase {
         let name = "第1話 「再会」、そしてカタカナ.mkv"
         let bare = BareEpisodeNames(fileNames: [name, "第2話.mkv"], folder: "甲剧")
         XCTAssertEqual(VideoNaming.parse(fileName: name, parentFolder: "甲剧", bare: bare).episodeTitle, "「再会」、そしてカタカナ")
+        XCTAssertEqual(VideoNaming.parse(fileName: "第39集 大完结.mp4", parentFolder: "甲剧", bare: bare).episodeTitle, "大完结")
     }
 
     // MARK: - Consistency

@@ -249,6 +249,10 @@ public enum LibraryScanner {
                     folder: (files[0].relativePath as NSString).deletingLastPathComponent
                 )
             }
+        let showTitles = BareEpisodeNames.showTitles(
+            Dictionary(grouping: candidates) { ($0.relativePath as NSString).deletingLastPathComponent }
+                .reduce(into: [:]) { $0[$1.key] = (bareNames[$1.key] ?? .none, $1.value.map(\.name)) }
+        )
         for candidate in candidates {
             let folder = (candidate.relativePath as NSString).deletingLastPathComponent
             let fakeURL = URL(fileURLWithPath: candidate.relativePath.isEmpty ? candidate.name : candidate.relativePath)
@@ -256,7 +260,7 @@ public enum LibraryScanner {
             if parsed.kind == .movie, let bare = bareNames[folder], bare.episode(in: candidate.name) != nil {
                 let named = VideoNaming.parse(fileName: candidate.name, parentFolder: folder, bare: bare)
                 parsed = ParsedMediaName(
-                    kind: .series, showTitle: MediaNameParser.clean(named.showTitle ?? ""),
+                    kind: .series, showTitle: showTitles[folder] ?? "",
                     episodeTitle: named.episodeTitle, year: named.year, season: named.season, episode: named.episode
                 )
                 parsed.isBareName = true

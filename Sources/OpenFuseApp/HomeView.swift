@@ -345,6 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let arguments = CommandLine.arguments
         let model = AppModel.shared
         traceLaunch("launch \(arguments.joined(separator: " "))")
+        MetadataPrefetchAcceptance.start(model: model, arguments: arguments)
         if let rawTheme = value(after: "--appearance", in: arguments),
            let theme = AppTheme(rawValue: rawTheme) {
             AppTheme.persist(theme)
