@@ -270,6 +270,9 @@ struct PlayerView: View {
             case .volumeDown:
                 player.adjustVolume(by: -5)
                 return nil
+            case .shiftSubtitles(let seconds):
+                player.adjustSubtitleDelay(by: seconds)
+                return nil
             case .none:
                 break
             }
@@ -940,34 +943,15 @@ struct PlayerChrome: View {
                 )
             }
             Divider().padding(.horizontal, 10).padding(.vertical, 6)
-            subtitleMenuHeader("字幕偏移：\(player.subtitleDelaySummary)")
-            SubtitleMenuRow(
-                title: "提前 0.1 秒",
-                selected: false,
-                disabled: player.selectedSubtitleID == nil,
-                action: { player.adjustSubtitleDelay(by: -0.1) }
-            )
-            SubtitleMenuRow(
-                title: "延后 0.1 秒",
-                selected: false,
-                disabled: player.selectedSubtitleID == nil,
-                action: { player.adjustSubtitleDelay(by: 0.1) }
-            )
-            SubtitleMenuRow(
-                title: "输入秒数…",
-                selected: false,
-                disabled: player.selectedSubtitleID == nil,
-                action: { player.beginSubtitleDelayInput() }
-            )
-            SubtitleMenuRow(
-                title: "重置为 0",
-                selected: false,
-                disabled: player.selectedSubtitleID == nil,
-                action: { player.resetSubtitleDelay() }
-            )
+            SubtitleTimingControls(player: player) {
+                // The sheet belongs to the player window; leaving the popover
+                // open kept it floating above the sheet.
+                showSubtitleMenu = false
+                player.beginSubtitleDelayInput()
+            }
         }
         .padding(6)
-        .frame(width: 270)
+        .frame(width: 300)
     }
 
     private func subtitleMenuHeader(_ title: String) -> some View {

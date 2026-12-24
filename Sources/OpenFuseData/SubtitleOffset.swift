@@ -142,6 +142,10 @@ public final class SubtitleOffsetStore: @unchecked Sendable {
     public struct Snapshot: Codable, Sendable {
         public var version: Int = 1
         public var offsets: [String: Double] = [:]
+        /// `SubtitleDriftCorrection` raw values. Optional so files written by
+        /// older versions keep decoding, and plain strings so a value from a
+        /// newer version cannot make the whole file (and every offset) unreadable.
+        public var drifts: [String: String]?
     }
 
     private let fileURL: URL
@@ -177,6 +181,25 @@ public final class SubtitleOffsetStore: @unchecked Sendable {
         } else {
             snapshot.offsets[key] = value
         }
+        save()
+    }
+
+    public func drift(media: String, track: String) -> SubtitleDriftCorrection {
+        lock.lock(); defer { lock.unlock() }
+        return snapshot.drifts?[Self.key(media: media, track: track)]
+            .flatMap(SubtitleDriftCorrection.init(rawValue:)) ?? .none
+    }
+
+    public func setDrift(_ value: SubtitleDriftCorrection, media: String, track: String) {
+        lock.lock(); defer { lock.unlock() }
+        var drifts = snapshot.drifts ?? [:]
+        drifts[Self.key(media: media, track: track)] = value == .none ? nil : value.rawValue
+        snapshot.drifts = drifts.isEmpty ? nil : drifts
+        save()
+    }
+
+    /// Call with `lock` held.
+    private func save() {
         if let data = try? JSONEncoder().encode(snapshot) {
             try? data.write(to: fileURL, options: .atomic)
         }

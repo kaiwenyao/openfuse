@@ -3112,6 +3112,9 @@ final class AppModel: ObservableObject {
             "selectedSubtitle": player.selectedSubtitleID ?? "off",
             "subDelay": player.subtitleDelay,
             "subDelaySummary": player.subtitleDelaySummary,
+            "subSpeed": player.engine.getPropertyString("sub-speed") ?? "nil",
+            "subDelayMPV": player.engine.getPropertyString("sub-delay") ?? "nil",
+            "mpvTimePos": player.engine.timePosition ?? -1,
             "subDelayTrack": player.selectedSubtitleID ?? "off",
             "folderCount": player.folderVideos.count,
             "folderLabel": player.folderLabel,
@@ -3470,6 +3473,7 @@ final class PlayerModel: ObservableObject {
     @Published var subtitleDelay: Double = 0
     @Published var subtitleDelaySummary = SubtitleOffsetText.summary(0)
     @Published var subtitleDelayNotice: String?
+    @Published private(set) var subtitleDrift = SubtitleDriftCorrection.none
     @Published var showSubtitleDelayPrompt = false
     @Published var subtitleDelayInput = ""
     @Published var folderVideos: [FolderVideo] = []
@@ -3578,6 +3582,11 @@ final class PlayerModel: ObservableObject {
     private var cacheStalenessTimer: Timer?
     private var volumeHUDWorkItem: DispatchWorkItem?
     private var subtitleNoticeWorkItem: DispatchWorkItem?
+    private var subtitleResyncWorkItem: DispatchWorkItem?
+    /// Track whose stored timing is currently applied in mpv.
+    private var timedSubtitleID: String?
+    /// Chosen by the user before mpv had loaded it; selected once it appears.
+    private var pendingSubtitleID: String?
     private(set) var userPaused = false
     private var lastAudibleVolume: Double = 100
     private var lastMouseNote: TimeInterval = 0
@@ -4020,6 +4029,7 @@ final class PlayerModel: ObservableObject {
             if mpv.isSelected { selectedSubtitleID = track.id }
         }
         subtitleTracks = subtitleResult
+        syncSubtitleSelection(with: mpvTracks)
         debugTimeline("tracks subs=\(subtitleResult.count) audio=\(mpvTracks.filter { $0.type == "audio" }.count)")
         debugSelection("tracks: subs=\(subtitleResult.map { "\($0.id)#\($0.engineID ?? -1)" }) applied=\(didApplyInitialSelection) attempts=\(selectionAttempts)")
 
@@ -4363,13 +4373,12 @@ final class PlayerModel: ObservableObject {
         didApplyInitialSelection = true
         selectionWorkItem?.cancel()
         selectionWorkItem = nil
+        pendingSubtitleID = track?.engineID == nil ? track?.id : nil
         guard let track else {
             selectedSubtitleID = nil
             savedSubtitleID = nil
             engine.setSubtitleTrack(id: nil)
-            engine.setSubtitleDelay(0)
-            subtitleDelay = 0
-            subtitleDelaySummary = "字幕已关闭"
+            clearSubtitleTiming()
             if userInitiated { showControlsTemporarily() }
             return
         }
@@ -4386,37 +4395,112 @@ final class PlayerModel: ObservableObject {
 
     // MARK: - Subtitle timing
 
-    /// Restores the offset stored for this video + subtitle track. External and
+    /// Restores the timing stored for this video + subtitle track. External and
     /// embedded tracks have stable IDs, so switching back re-applies its own
     /// value; a track without a record defaults to 0.
     private func restoreSubtitleDelay(for track: SubtitleTrack) {
+        let media = item.fingerprint.resumeKey
+        timedSubtitleID = track.id
         // Stored records (including ones written by older builds) go through
         // the same millisecond grid as fresh input, so reopening a film never
         // shows a different value than the one that was applied.
-        let value = SubtitleOffsetText.normalized(subtitleOffsets?.offset(
-            media: item.fingerprint.resumeKey,
-            track: track.id
-        ) ?? 0)
-        subtitleDelay = value
-        subtitleDelaySummary = SubtitleOffsetText.summary(value)
-        engine.setSubtitleDelay(value)
-        debugTimeline("subtitle offset \(track.id) = \(value)")
+        applySubtitleDelay(subtitleOffsets?.offset(media: media, track: track.id) ?? 0)
+        applySubtitleDrift(
+            track.supportsDriftCorrection ? subtitleOffsets?.drift(media: media, track: track.id) ?? .none : .none
+        )
+        if subtitleDelay != 0 || isPaused { scheduleSubtitleResync() }
+        debugTimeline("subtitle offset \(track.id) = \(subtitleDelay)")
     }
 
-    func setSubtitleDelay(_ seconds: Double) {
-        guard let track = subtitleTracks.first(where: { $0.id == selectedSubtitleID }) else {
-            statusMessage = "请先选择一条字幕轨"
-            return
-        }
-        // One effective value feeds the menu, the edit field, the store and
-        // mpv; rounding here keeps all four on mpv's millisecond precision.
+    private func clearSubtitleTiming() {
+        timedSubtitleID = nil
+        subtitleResyncWorkItem?.cancel()
+        applySubtitleDelay(0)
+        applySubtitleDrift(.none)
+        subtitleDelaySummary = "字幕已关闭"
+    }
+
+    /// One effective value feeds the menu, the edit field, the store and mpv;
+    /// rounding here keeps all four on mpv's millisecond precision.
+    private func applySubtitleDelay(_ seconds: Double) {
         let value = SubtitleOffsetText.normalized(seconds)
         subtitleDelay = value
         subtitleDelaySummary = SubtitleOffsetText.summary(value)
         engine.setSubtitleDelay(value)
-        subtitleOffsets?.setOffset(value, media: item.fingerprint.resumeKey, track: track.id)
-        showSubtitleDelayNotice()
+    }
+
+    private func applySubtitleDrift(_ value: SubtitleDriftCorrection) {
+        guard value != subtitleDrift else { return }
+        subtitleDrift = value
+        engine.setSubtitleSpeed(value.factor)
+    }
+
+    /// mpv decides which track is really on screen: it picks a default track
+    /// before the initial selection runs, and drops tracks on reload. Keep the
+    /// menu and the applied timing on that track, otherwise its stored offset
+    /// is missing and new edits are filed under a track nobody sees.
+    private func syncSubtitleSelection(with mpvTracks: [MPVTrackInfo]) {
+        if let pending = subtitleTracks.first(where: { $0.id == pendingSubtitleID && $0.engineID != nil }) {
+            selectSubtitle(pending, userInitiated: false)
+            return
+        }
+        guard mpvTracks.contains(where: { $0.type == "sub" && $0.isSelected }) else {
+            if selectedSubtitleID != nil { selectedSubtitleID = nil }
+            if timedSubtitleID != nil { clearSubtitleTiming() }
+            return
+        }
+        guard selectedSubtitleID != timedSubtitleID,
+              let track = subtitleTracks.first(where: { $0.id == selectedSubtitleID }) else { return }
+        restoreSubtitleDelay(for: track)
+    }
+
+    /// Lets mpv re-read embedded subtitle lines the new offset needs. Debounced
+    /// so a run of 0.1 s steps costs at most one seek, and skipped while the
+    /// lines are already there. See `SubtitleLookback`.
+    private func scheduleSubtitleResync() {
+        subtitleResyncWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.isScrubbing, !self.hasFinished, self.duration > 0,
+                  let track = self.subtitleTracks.first(where: { $0.id == self.selectedSubtitleID }),
+                  track.isReadWithVideo || self.engine.currentSubtitleIsImage else { return }
+            let target = self.seekTarget ?? self.engine.timePosition ?? self.position
+            guard self.engine.subtitleNeedsResync(at: target) else { return }
+            self.debugTimeline("subtitle resync at \(target)")
+            self.engine.seek(to: target)
+        }
+        subtitleResyncWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+    }
+
+    func setSubtitleDelay(_ seconds: Double) {
+        guard let track = subtitleTracks.first(where: { $0.id == selectedSubtitleID }) else {
+            showSubtitleNotice("请先选择一条字幕轨")
+            return
+        }
+        // Timing a track is choosing it: the delayed initial selection must not
+        // switch to another one and take the new offset off the screen.
+        savedSubtitleID = track.id
+        applySubtitleDelay(seconds)
+        subtitleOffsets?.setOffset(subtitleDelay, media: item.fingerprint.resumeKey, track: track.id)
+        scheduleSubtitleResync()
+        showSubtitleNotice("字幕偏移 \(subtitleDelaySummary)")
         showControlsTemporarily()
+    }
+
+    /// Frame-rate correction for subtitles that drift further the longer the
+    /// video plays; the constant offset stays on top of it.
+    func setSubtitleDrift(_ value: SubtitleDriftCorrection) {
+        guard let track = subtitleTracks.first(where: { $0.id == selectedSubtitleID }),
+              track.supportsDriftCorrection else { return }
+        savedSubtitleID = track.id
+        applySubtitleDrift(value)
+        subtitleOffsets?.setDrift(value, media: item.fingerprint.resumeKey, track: track.id)
+        showSubtitleNotice("字幕帧率校正 \(value.shortTitle)")
+        showControlsTemporarily()
+    }
+
+    var canCorrectSubtitleDrift: Bool {
+        subtitleTracks.first(where: { $0.id == selectedSubtitleID })?.supportsDriftCorrection ?? false
     }
 
     func adjustSubtitleDelay(by delta: Double) {
@@ -4438,16 +4522,15 @@ final class PlayerModel: ObservableObject {
     @discardableResult
     func submitSubtitleDelayInput() -> Bool {
         guard let value = SubtitleOffsetText.parse(subtitleDelayInput) else {
-            statusMessage = "请输入秒数，例如 1.5（延后）、-1（提前）或 提前 0.1 秒"
             return false
         }
         setSubtitleDelay(value)
         return true
     }
 
-    private func showSubtitleDelayNotice() {
+    private func showSubtitleNotice(_ text: String) {
         subtitleNoticeWorkItem?.cancel()
-        subtitleDelayNotice = "字幕偏移 \(subtitleDelaySummary)"
+        subtitleDelayNotice = text
         let work = DispatchWorkItem { [weak self] in self?.subtitleDelayNotice = nil }
         subtitleNoticeWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: work)
@@ -4706,6 +4789,7 @@ final class PlayerModel: ObservableObject {
             self.resignActiveObserver = nil
         }
         thumbnails.shutdown()
+        subtitleResyncWorkItem?.cancel()
         volumeHUDWorkItem?.cancel()
         volumeHUDWorkItem = nil
         engine.pause()
