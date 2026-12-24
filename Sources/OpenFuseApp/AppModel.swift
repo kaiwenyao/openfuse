@@ -3871,6 +3871,7 @@ final class PlayerModel: ObservableObject {
                 self.finishPlaybackIfNeeded()
             } else if reason == "error" {
                 self.isOpening = false
+                self.isReconnecting = false
                 self.isBuffering = false
                 self.statusMessage = "无法播放该文件，请检查来源或网络"
             }
@@ -3895,7 +3896,9 @@ final class PlayerModel: ObservableObject {
         }
         engine.onBufferingChanged = { [weak self] buffering in
             guard let self else { return }
+            let changed = self.isBuffering != buffering
             self.isBuffering = buffering
+            if changed { self.refreshTransfer() }
             if buffering {
                 self.lastCacheEventAt = self.lastCacheEventAt ?? Date()
             }
@@ -4281,6 +4284,7 @@ final class PlayerModel: ObservableObject {
 
     private func beginTransferMeasurement() {
         guard isNetworkSource else { return }
+        PreviewTransfers.shared.isHeld = true
         var loopbackPort: Int?
         if case .smb = item.origin { loopbackPort = item.playbackURL.port }
         transferMonitor.begin(loopbackPort: loopbackPort)
@@ -4292,7 +4296,9 @@ final class PlayerModel: ObservableObject {
     /// Samples the transfer twice a second for the whole session, so buffering
     /// starts with a speed already measured; publishes only while loading.
     private func refreshTransfer() {
-        guard isNetworkSource else { return }
+        // The timer is gone once the player is closed.
+        guard isNetworkSource, cacheStalenessTimer != nil else { return }
+        PreviewTransfers.shared.isHeld = [.opening, .seeking, .reconnecting].contains(loadingStage)
         var reading = transferMonitor.sample()
         guard let stage = loadingStage else {
             waitEstimator.reset()
@@ -4693,6 +4699,7 @@ final class PlayerModel: ObservableObject {
         controlsTimer = nil
         cacheStalenessTimer?.invalidate()
         cacheStalenessTimer = nil
+        PreviewTransfers.shared.isHeld = false
         revealCursor()
         if let resignActiveObserver {
             NotificationCenter.default.removeObserver(resignActiveObserver)

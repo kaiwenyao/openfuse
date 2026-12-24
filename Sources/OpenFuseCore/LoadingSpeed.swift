@@ -31,10 +31,14 @@ public struct TransferReading: Equatable, Sendable {
     /// `nil` until enough time has passed since the first byte; a measured 0
     /// means a transfer that had started has stopped.
     public var bytesPerSecond: Double?
+    /// Data is arriving on a connection that may belong to a preview capture;
+    /// it is neither counted yet nor a reason to claim "connecting".
+    public var isUndecided: Bool
 
-    public init(stageBytes: UInt64 = 0, bytesPerSecond: Double? = nil) {
+    public init(stageBytes: UInt64 = 0, bytesPerSecond: Double? = nil, isUndecided: Bool = false) {
         self.stageBytes = stageBytes
         self.bytesPerSecond = bytesPerSecond
+        self.isUndecided = isUndecided
     }
 }
 
@@ -51,6 +55,10 @@ public struct PlaybackTransferEstimator: Sendable {
 
     private var ignored: Set<TransferSocket.Key> = []
     private var counted: [TransferSocket.Key: UInt64] = [:]
+    /// First seen while a preview capture ran. A capture closes its
+    /// connections when it ends, so one that still receives afterwards is
+    /// playback and is then counted from its first byte.
+    private var undecided: [TransferSocket.Key: UInt64] = [:]
     private var remotePort: UInt16?
     private var total: UInt64 = 0
     /// False while no connection of this file could be identified.
@@ -65,6 +73,7 @@ public struct PlaybackTransferEstimator: Sendable {
     public mutating func begin(existing: [TransferSocket], remotePort: UInt16?, at now: TimeInterval) {
         ignored = Set(existing.map(\.key))
         counted = [:]
+        undecided = [:]
         self.remotePort = remotePort
         total = 0
         hasTrackedConnection = false
@@ -79,30 +88,34 @@ public struct PlaybackTransferEstimator: Sendable {
     }
 
     /// `ambiguous`: another engine (preview thumbnails) was downloading since
-    /// the last sample, so a new connection cannot be attributed and is never
-    /// counted. Connections already counted keep counting.
+    /// the last sample, so a new connection cannot be attributed until the
+    /// previews are over. Connections already counted keep counting.
     public mutating func add(_ sockets: [TransferSocket], ambiguous: Bool, at now: TimeInterval) {
+        var settled = false
         for socket in sockets {
             if let remotePort, socket.remotePort != remotePort { continue }
             if ignored.contains(socket.key) { continue }
             if let previous = counted[socket.key] {
                 total += socket.receivedBytes >= previous ? socket.receivedBytes - previous : 0
-            } else if ambiguous {
-                ignored.insert(socket.key)
+            } else if ambiguous || undecided[socket.key].map({ socket.receivedBytes <= $0 }) == true {
+                undecided[socket.key] = socket.receivedBytes
                 continue
             } else {
                 total += socket.receivedBytes
             }
+            if undecided.removeValue(forKey: socket.key) != nil { settled = true }
             counted[socket.key] = socket.receivedBytes
             hasTrackedConnection = true
         }
         // Forget closed connections so a reused descriptor/port pair is new.
         let live = Set(sockets.map(\.key))
         counted = counted.filter { live.contains($0.key) }
+        undecided = undecided.filter { live.contains($0.key) }
         ignored.formIntersection(live)
 
-        if total == stageStart {
+        if total == stageStart || settled {
             // Still waiting for the first byte: the wait is not transfer time.
+            // A settled connection's backlog did not arrive just now either.
             history = [(now, total)]
             return
         }
@@ -117,7 +130,11 @@ public struct PlaybackTransferEstimator: Sendable {
         if let first = history.first, let last = history.last, last.time - first.time >= Self.minimumSpan {
             speed = Double(last.total - first.total) / (last.time - first.time)
         }
-        return TransferReading(stageBytes: total - stageStart, bytesPerSecond: speed)
+        return TransferReading(
+            stageBytes: total - stageStart,
+            bytesPerSecond: speed,
+            isUndecided: undecided.values.contains { $0 > 0 }
+        )
     }
 }
 
@@ -193,7 +210,7 @@ public enum PlaybackLoadingText {
             pieces.append(self.speed(speed))
         } else if stage == .stalled {
             pieces.append(self.speed(0))
-        } else if stage == .buffering || reading.stageBytes > 0 {
+        } else if stage == .buffering || reading.stageBytes > 0 || reading.isUndecided {
             pieces.append("测速中…")
         } else {
             return stage == .seeking ? "正在等待服务器响应…" : "正在连接服务器…"

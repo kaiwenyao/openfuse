@@ -372,6 +372,9 @@ public final class MPVEngine: @unchecked Sendable {
     private var pendingSeek: Double?
     private weak var renderView: MPVGLView?
 
+    /// Closes the current file and its connections; the engine stays usable.
+    public func unload() { commandAsync(["stop"]) }
+
     public func play() { setProperty("pause", "no") }
     public func pause() { setProperty("pause", "yes") }
     public func togglePause() {

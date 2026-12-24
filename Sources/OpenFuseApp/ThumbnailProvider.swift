@@ -107,6 +107,8 @@ final class ThumbnailProvider {
 
     func shutdown() {
         generation &+= 1
+        // Ends a capture that is waiting for playback to finish loading.
+        _ = requests.next()
         config = nil
         cache.removeAll()
         cacheOrder.removeAll()

@@ -33,6 +33,8 @@ public final class PlaybackTransferMonitor {
     }
 
     public func beginStage() {
+        // Book what arrived since the last sample to the previous stage.
+        _ = sample()
         estimator.beginStage(at: Self.now)
     }
 
@@ -106,6 +108,22 @@ public final class PreviewTransfers: @unchecked Sendable {
     private let lock = NSLock()
     private var active = 0
     private var started = 0
+    private var held = false
+
+    /// True while playback opens or seeks: captures give up their connections
+    /// and wait, so they neither take bandwidth from it nor blur its speed.
+    public var isHeld: Bool {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return held
+        }
+        set {
+            lock.lock()
+            held = newValue
+            lock.unlock()
+        }
+    }
 
     public func track<T>(_ body: () -> T) -> T {
         lock.lock()

@@ -46,6 +46,8 @@ run connecting 3 "${DAV[@]}" --webdav-path Shows/slow.mkv
 serve 0
 run opening 8 "${DAV[@]}" --webdav-path Shows/slow.mkv
 run seeking 10 "${DAV[@]}" --webdav-path Shows/fast.mp4 --seek 40
+# Preview captures start right before the seek and must neither hide nor inflate it.
+OPENFUSE_THUMB_BENCHMARK=1 run previews 10 "${DAV[@]}" --webdav-path Shows/fast.mp4 --seek 40
 run local 3 --open "$FIXTURE"
 
 python3 - "$OUT" "$RATE" <<'PY'
@@ -69,6 +71,7 @@ def check(name, stage, speed):
 check("connecting", "opening", None)
 check("opening", "opening", rate)
 check("seeking", "seeking", rate)
+check("previews", "seeking", rate)
 check("local", "", None)
 print("FAIL: " + "; ".join(errors) if errors else "PASS: displayed speed matches the throttled server")
 sys.exit(bool(errors))

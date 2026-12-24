@@ -59,12 +59,32 @@ final class LoadingSpeedTests: XCTestCase {
         busy.receivedBytes = 90_000
         estimator.add([busy], ambiguous: false, at: 1)
         XCTAssertFalse(estimator.hasTrackedConnection)
-        // First seen while a preview was downloading: never attributed.
+        // A finished preview's connection receives nothing more.
         let preview = socket(500, descriptor: 6, localPort: 40_001)
         estimator.add([busy, preview], ambiguous: true, at: 2)
         estimator.add([busy, preview], ambiguous: false, at: 3)
-        XCTAssertEqual(estimator.reading.stageBytes, 0)
+        estimator.add([busy], ambiguous: false, at: 4)
+        XCTAssertEqual(estimator.reading, TransferReading())
         XCTAssertFalse(estimator.hasTrackedConnection)
+    }
+
+    func testPlaybackConnectionOpenedDuringAPreviewIsCountedAfterIt() {
+        var estimator = PlaybackTransferEstimator()
+        estimator.begin(existing: [], remotePort: nil, at: 0)
+        // An earlier connection was tracked normally, then the user seeks.
+        estimator.add([socket(1000)], ambiguous: false, at: 1)
+        estimator.beginStage(at: 1)
+        let preview = socket(9000, descriptor: 6, localPort: 40_001)
+        func playback(_ bytes: UInt64) -> TransferSocket { socket(bytes, localPort: 50_001) }
+        estimator.add([preview, playback(1000)], ambiguous: true, at: 2)
+        XCTAssertEqual(estimator.reading, TransferReading(isUndecided: true))
+        XCTAssertEqual(PlaybackLoadingText.detail(.seeking, reading: estimator.reading), "测速中…")
+        estimator.add([playback(2000)], ambiguous: false, at: 3)
+        XCTAssertEqual(estimator.reading.stageBytes, 2000)
+        XCTAssertFalse(estimator.reading.isUndecided)
+        // The whole count arrives at once, so the speed starts with the next.
+        estimator.add([playback(3000)], ambiguous: false, at: 4)
+        XCTAssertEqual(estimator.reading, TransferReading(stageBytes: 3000, bytesPerSecond: 1000))
     }
 
     func testLoopbackPortFilter() {
