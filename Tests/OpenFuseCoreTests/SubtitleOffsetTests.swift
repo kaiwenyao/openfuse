@@ -254,6 +254,18 @@ final class SubtitleDriftTests: XCTestCase {
         XCTAssertTrue(track(.embedded, .unknown).isReadWithVideo)
     }
 
+    func testUnknownDriftValueDoesNotDiscardOffsets() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("offset-unknown-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try #"{"version":1,"offsets":{"m|t":2},"drifts":{"m|t":"from30To24"}}"#.write(
+            to: dir.appendingPathComponent("subtitle-offsets.json"), atomically: true, encoding: .utf8
+        )
+        let store = try SubtitleOffsetStore(directory: dir)
+        XCTAssertEqual(store.offset(media: "m", track: "t"), 2)
+        XCTAssertEqual(store.drift(media: "m", track: "t"), .none)
+    }
+
     func testStoreKeepsDriftNextToLegacyOffsets() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("offset-drift-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }

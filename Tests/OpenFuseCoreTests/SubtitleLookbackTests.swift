@@ -29,6 +29,29 @@ final class SubtitleLookbackTests: XCTestCase {
         }
     }
 
+    /// PGS: after playing from 300 s to 305 s, +4 showed nothing until a seek.
+    func testImageLinesNeedAReadForEveryLaterStart() {
+        var lookback = SubtitleLookback()
+        lookback.didSeek(to: 300)
+        lookback.didSetDelay(4)
+        XCTAssertFalse(lookback.needsResync(at: 305))
+        XCTAssertTrue(lookback.needsResync(at: 305, isImage: true))
+        lookback.didSeek(to: 305)
+        XCTAssertFalse(lookback.needsResync(at: 306, isImage: true))
+        // Moving earlier skips past lines, so coming back needs a read again.
+        lookback.didSetDelay(1)
+        XCTAssertFalse(lookback.needsResync(at: 306, isImage: true))
+        lookback.didSetDelay(3)
+        XCTAssertTrue(lookback.needsResync(at: 306, isImage: true))
+    }
+
+    func testNothingExistsBeforeTheStartOfTheFile() {
+        var lookback = SubtitleLookback()
+        lookback.didLoadFile()
+        lookback.didSetDelay(5)
+        XCTAssertFalse(lookback.needsResync(at: 3))
+    }
+
     func testShowingEarlierNeverNeedsAResync() {
         var lookback = SubtitleLookback()
         lookback.didSeek(to: 300)

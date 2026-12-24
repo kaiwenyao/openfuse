@@ -431,7 +431,14 @@ public final class MPVEngine: @unchecked Sendable {
     /// so the current delay has no visible effect until an exact seek. Only
     /// meaningful for tracks that are interleaved with the video.
     public func subtitleNeedsResync(at position: Double) -> Bool {
-        lookbackLock.withLock { lookback.needsResync(at: position) }
+        let isImage = currentSubtitleIsImage
+        return lookbackLock.withLock { lookback.needsResync(at: position, isImage: isImage) }
+    }
+
+    /// Embedded tracks report the codec name, not a file extension.
+    public var currentSubtitleIsImage: Bool {
+        guard !stopping, !stopped, let codec = getPropertyString("current-tracks/sub/codec") else { return false }
+        return ["hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub"].contains(codec)
     }
 
     public func setAudioChannels(_ layout: String) {

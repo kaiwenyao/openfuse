@@ -3561,6 +3561,8 @@ final class PlayerModel: ObservableObject {
     private var subtitleResyncWorkItem: DispatchWorkItem?
     /// Track whose stored timing is currently applied in mpv.
     private var timedSubtitleID: String?
+    /// Chosen by the user before mpv had loaded it; selected once it appears.
+    private var pendingSubtitleID: String?
     private(set) var userPaused = false
     private var lastAudibleVolume: Double = 100
     private var lastMouseNote: TimeInterval = 0
@@ -4294,6 +4296,7 @@ final class PlayerModel: ObservableObject {
         didApplyInitialSelection = true
         selectionWorkItem?.cancel()
         selectionWorkItem = nil
+        pendingSubtitleID = track?.engineID == nil ? track?.id : nil
         guard let track else {
             selectedSubtitleID = nil
             savedSubtitleID = nil
@@ -4360,6 +4363,10 @@ final class PlayerModel: ObservableObject {
     /// menu and the applied timing on that track, otherwise its stored offset
     /// is missing and new edits are filed under a track nobody sees.
     private func syncSubtitleSelection(with mpvTracks: [MPVTrackInfo]) {
+        if let pending = subtitleTracks.first(where: { $0.id == pendingSubtitleID && $0.engineID != nil }) {
+            selectSubtitle(pending, userInitiated: false)
+            return
+        }
         guard mpvTracks.contains(where: { $0.type == "sub" && $0.isSelected }) else {
             if selectedSubtitleID != nil { selectedSubtitleID = nil }
             if timedSubtitleID != nil { clearSubtitleTiming() }
@@ -4378,7 +4385,7 @@ final class PlayerModel: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.isScrubbing, !self.hasFinished, self.duration > 0,
                   let track = self.subtitleTracks.first(where: { $0.id == self.selectedSubtitleID }),
-                  track.isReadWithVideo else { return }
+                  track.isReadWithVideo || self.engine.currentSubtitleIsImage else { return }
             let target = self.seekTarget ?? self.engine.timePosition ?? self.position
             guard self.engine.subtitleNeedsResync(at: target) else { return }
             self.debugTimeline("subtitle resync at \(target)")
