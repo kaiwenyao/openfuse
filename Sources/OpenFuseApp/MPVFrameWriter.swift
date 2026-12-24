@@ -20,6 +20,45 @@ enum MPVFrameWriter {
         timeout: TimeInterval,
         shouldAbort: (MPVEngine) -> Bool = { _ in false }
     ) -> Data? {
+        let previews = PreviewTransfers.shared
+        let isLocal = url.isFileURL
+        while true {
+            // Playback is opening or seeking: let it have the network first.
+            while !isLocal, previews.isHeld {
+                if shouldAbort(engine) { return nil }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            var interrupted = false
+            func capture() -> Data? {
+                captureFrame(
+                    engine: engine, url: url, start: start, outputDirectory: outputDirectory,
+                    extensions: extensions, timeout: timeout,
+                    shouldAbort: { engine in
+                        interrupted = !isLocal && previews.isHeld
+                        return interrupted || shouldAbort(engine)
+                    }
+                )
+            }
+            // The loading HUD must not count this download as playback, so it
+            // is announced and really ends when the capture does.
+            let data = isLocal ? capture() : previews.track {
+                defer { engine.unload() }
+                return capture()
+            }
+            // Interrupted is not failed: callers remember failures.
+            if data != nil || !interrupted { return data }
+        }
+    }
+
+    private static func captureFrame(
+        engine: MPVEngine,
+        url: URL,
+        start: String,
+        outputDirectory: URL,
+        extensions: Set<String>,
+        timeout: TimeInterval,
+        shouldAbort: (MPVEngine) -> Bool
+    ) -> Data? {
         let fm = FileManager.default
         try? fm.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
         removeImages(in: outputDirectory, extensions: extensions)

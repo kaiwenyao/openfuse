@@ -855,6 +855,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 model.player?.seek(to: seek)
             }
         }
+        // Same call as a click on the "连接中断" panel.
+        if let retry = value(after: "--retry-stream-after", in: arguments).flatMap(Double.init) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + retry) {
+                model.player?.play(userInitiated: true)
+            }
+        }
         if let subtitleTag = value(after: "--subtitle", in: arguments) {
             model.player?.selectSubtitle(language: subtitleTag, attempts: 10)
         }
