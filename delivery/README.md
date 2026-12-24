@@ -1,10 +1,16 @@
-# OpenFuse 0.11.0 · macOS 交付包
+# OpenFuse 0.12.0 · macOS 交付包
 
-macOS 界面重做，对标 Infuse，全部使用系统原生控件：侧栏列出所有来源，首页改为横向片架，详情页有大图背景，播放器悬浮面板与各种提示、表单统一样式。[记录](../Docs/0.11.0-NATIVE-UI.md)
+按住左键拖动播放窗口，加载时显示实时速度，打开远程文件夹不再误点，自动下载并缓存影视资料，修复字幕偏移，一行命令安装。[记录](../Docs/0.12.0-PLAYBACK-METADATA.md)
 
 ## 安装
 
-在仓库根目录运行。
+联网安装或升级：
+
+```bash
+curl -fsSL https://github.com/kaiwenyao/openfuse/releases/latest/download/install-openfuse-macos.sh | bash
+```
+
+离线安装，在仓库根目录运行：
 
 ```bash
 cd delivery
@@ -18,8 +24,8 @@ bash install-openfuse-macos.sh --app OpenFuse-macos.zip
 
 | 路径 | 说明 |
 | --- | --- |
-| `OpenFuse-macos.zip` | Apple Silicon 自包含应用。版本为 `0.11.0`，构建提交为 `921d81d`。 |
-| `OpenFuse-macos.zip.sha256` | `67c8228123ce282a3eddfe731c2b92a61070b55112514e99200887199d3c4976` |
+| `OpenFuse-macos.zip` | Apple Silicon 自包含应用。版本为 `0.12.0`，构建提交为 `148c355`。 |
+| `OpenFuse-macos.zip.sha256` | `9eb9a3f8babcc880b26f68562a30c3a4a3d572d66f4963f147a6c5c686c006b9` |
 | `install-openfuse-macos.sh` | 安装和升级脚本 |
-| `TEST-RESULTS.md` | 0.11.0 安装包验收及历史测试结果 |
+| `TEST-RESULTS.md` | 0.12.0 安装包验收及历史测试结果 |
 | `screenshots/`、`recording/`、`evidence/` | 0.9.2 界面改版的历史截图、录屏与运行时报告 |

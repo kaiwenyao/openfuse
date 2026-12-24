@@ -15,6 +15,12 @@
 #
 set -Eeuo pipefail
 
+# Everything below is one brace group, so Bash parses the whole file before it
+# runs anything. That makes `curl … | bash` safe: a truncated download is a
+# syntax error instead of a half-finished install, and child processes cannot
+# swallow the rest of the script from stdin.
+{
+
 # Ignore caller-controlled executable search paths, but keep the Homebrew
 # locations so `gh` (needed for this private repository) can be found.
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin
@@ -965,3 +971,6 @@ else
     fi
     install_app
 fi
+
+exit 0
+}

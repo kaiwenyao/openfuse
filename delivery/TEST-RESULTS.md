@@ -1,5 +1,16 @@
 # OpenFuse macOS 交付验证
 
+## 0.12.0 播放操作、加载反馈与影视资料
+
+- 构建提交 `148c355`，Apple Silicon，验证环境为 macOS 27.3。
+- `swift test` 336 项，0 失败，2 项实网用例按设计跳过。
+- 合并后的构建通过 `run-folder-blocking`（24 项）、`run-subtitle-offset`、`run-loading-speed`（限速 293 KB/s，显示 274–284 KB/s）、`run-webdav-browser`、`run-season-overviews`。
+- 用真实鼠标拖动播放窗口：窗口位移与指针一致，视频继续播放；单击只唤出面板，右键暂停。
+- 影视资料：本地夹具端到端通过——添加来源后中途退出，重启自动续传；关闭全部服务器后重启，简介与集名仍在；播放时不查询其他影片；101 部作品的来源中途停止后不再有请求，重启后继续；下载中移除来源后 3 秒内索引、资料和缓存清零。
+- ZIP 完整性、SHA-256 通过；`cat install-openfuse-macos.sh | bash -s -- …` 管道安装到临时目录成功，截断的脚本不会执行任何步骤；`codesign --verify --deep --strict` 通过，没有指向 Homebrew 的依赖，最低 14.0、SDK 27.3；安装后的应用能播放本地样片并选中简体字幕。
+- 未验证：macOS 14 / 15 / 26 实机；真实 Jellyfin / Plex / SMB 服务器与真实公开资料站；多显示器与窗口贴边；真实蓝光 PGS 字幕。
+- SHA-256 为 `9eb9a3f8babcc880b26f68562a30c3a4a3d572d66f4963f147a6c5c686c006b9`。
+
 ## 0.11.0 原生界面
 
 - 构建提交 `921d81d`，Apple Silicon，验证环境为 macOS 27.3。
