@@ -11,6 +11,15 @@ public protocol PublicMetadataProviding: Sendable {
     ) async -> (work: DirectoryWorkMetadata, episodes: [DirectoryEpisodeMetadata])?
     func movie(titleCandidates: [String], year: Int?) async -> DirectoryWorkMetadata?
     func lastFailure() async -> Bool
+    /// The user asked to try again: drop the pause after an outage.
+    func retryNow() async
+    /// Forget what this session already resolved, so a refresh asks again.
+    func forgetResults() async
+}
+
+public extension PublicMetadataProviding {
+    func retryNow() async {}
+    func forgetResults() async {}
 }
 
 public actor PublicMetadataService: PublicMetadataProviding {
@@ -19,13 +28,41 @@ public actor PublicMetadataService: PublicMetadataProviding {
     private var movieCache: [String: DirectoryWorkMetadata] = [:]
     private var wikiCache: [String: WikipediaSummary?] = [:]
     private var requestFailed = false
+    private var failureTotal = 0
+    private let gate = MetadataGatekeeper()
+    /// Successful answers of this session. Seasons of one show ask for the same
+    /// search, listing and article, which is one request instead of one each.
+    private var responses: [URL: Data] = [:]
+    private static let maxResponses = 200
+    private static let maxResponseBytes = 512 * 1024
     private let language: MetadataLanguage
     /// Acceptance seam: when set, every public request goes to this origin
     /// with its path and query intact, so a local fixture server can stand in
     /// for TVmaze, Wikipedia and Bangumi with the real response shapes.
     private let baseURL: URL?
 
-    public func lastFailure() async -> Bool { requestFailed }
+    public func lastFailure() async -> Bool {
+        MetadataRequestContext.current.map { $0.failures > 0 } ?? requestFailed
+    }
+
+    public func retryNow() async { await gate.forgetOutages() }
+
+    public func forgetResults() async {
+        seriesCache.removeAll()
+        movieCache.removeAll()
+        wikiCache.removeAll()
+        responses.removeAll()
+    }
+
+    private func noteFailure() {
+        requestFailed = true
+        failureTotal += 1
+        MetadataRequestContext.current?.recordFailure()
+    }
+
+    /// Grows with every failed request of the current resolve; comparing two
+    /// readings tells whether an empty answer in between can be trusted.
+    private var failureMarker: Int { MetadataRequestContext.current?.failures ?? failureTotal }
 
     /// Rewrites `https://api.tvmaze.com/x` to `<base>/x` when a fixture origin
     /// is configured; the host travels in the path so one server can serve all.
@@ -43,9 +80,17 @@ public actor PublicMetadataService: PublicMetadataProviding {
     private func fetch(_ url: URL) async -> Data? {
         // Test seam for acceptance runs: pretend the public sources are unreachable.
         if ProcessInfo.processInfo.environment["OPENFUSE_PUBLIC_METADATA_OFFLINE"] == "1" {
-            requestFailed = true
+            noteFailure()
             return nil
         }
+        if let known = responses[url] { return known }
+        let host = url.host ?? ""
+        guard await gate.admit(host) else {
+            noteFailure()
+            return nil
+        }
+        // The same request may have been answered while this one waited.
+        if let known = responses[url] { return known }
         let target = rerouted(url)
         if ProcessInfo.processInfo.environment["OPENFUSE_DEBUG_METADATA"] == "1" {
             FileHandle.standardError.write("[metadata] GET \(target.absoluteString)\n".data(using: .utf8)!)
@@ -54,13 +99,19 @@ public actor PublicMetadataService: PublicMetadataProviding {
             var request = URLRequest(url: target)
             request.setValue("OpenFuse/1.0 (https://github.com/kaiwenyao/openfuse)", forHTTPHeaderField: "User-Agent")
             let (data, response) = try await session.data(for: request)
-            if let http = response as? HTTPURLResponse, http.statusCode >= 500 {
-                requestFailed = true
+            guard await gate.accept(response, host: host) else {
+                noteFailure()
                 return nil
+            }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+            if status == 200 || status == 404, data.count <= Self.maxResponseBytes {
+                if responses.count >= Self.maxResponses { responses.removeAll() }
+                responses[url] = data
             }
             return data
         } catch {
-            requestFailed = true
+            await gate.noAnswer(from: host)
+            noteFailure()
             return nil
         }
     }
@@ -85,6 +136,7 @@ public actor PublicMetadataService: PublicMetadataProviding {
         requestFailed = false
         let key = titleCandidates.joined(separator: "|") + "|\(year ?? 0)|\(season ?? 0)|\(language.identifier)"
         if let cached = seriesCache[key] { return cached }
+        let failuresBefore = failureMarker
         var best: TVmazeShow?
         var bestScore = -1
         for candidate in titleCandidates where !candidate.isEmpty {
@@ -179,7 +231,7 @@ public actor PublicMetadataService: PublicMetadataProviding {
             overviewLanguage: overviewLanguage
         )
         let result = (work, episodes)
-        seriesCache[key] = result
+        if failureMarker == failuresBefore { seriesCache[key] = result }
         return result
     }
 
@@ -189,6 +241,7 @@ public actor PublicMetadataService: PublicMetadataProviding {
         requestFailed = false
         let key = titleCandidates.joined(separator: "|") + "|\(year ?? 0)|\(language.identifier)"
         if let cached = movieCache[key] { return cached }
+        let failuresBefore = failureMarker
         let queries = titleCandidates.flatMap { candidate -> [String] in
             var values = [candidate]
             if let year {
@@ -221,7 +274,7 @@ public actor PublicMetadataService: PublicMetadataProviding {
             titleLanguage: language.recordedLanguage(summary.language),
             overviewLanguage: language.recordedLanguage(summary.language)
         )
-        movieCache[key] = work
+        if failureMarker == failuresBefore { movieCache[key] = work }
         return work
     }
 
@@ -576,11 +629,13 @@ public actor PublicMetadataService: PublicMetadataProviding {
             for query in queries {
                 let key = "\(language)|\(query)"
                 if let cached = wikiCache[key] { if let cached { return cached } else { continue } }
+                let failuresBefore = failureMarker
                 if let summary = await searchWikipedia(query: query, language: language) {
                     wikiCache[key] = summary
                     return summary
                 }
-                wikiCache[key] = WikipediaSummary?.none
+                // Only a real "nothing found" is remembered, never an outage.
+                if failureMarker == failuresBefore { wikiCache[key] = WikipediaSummary?.none }
             }
         }
         return nil

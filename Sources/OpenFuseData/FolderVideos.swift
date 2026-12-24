@@ -91,31 +91,47 @@ public enum VideoNaming {
         "mkv", "mp4", "m4v", "mov", "ts", "m2ts", "webm", "avi", "flv", "wmv", "iso", "mpg", "mpeg",
     ]
 
-    public static func parse(fileName: String, parentFolder: String) -> Parsed {
+    /// - Parameter bare: what the rest of the folder says about names like "01.mp4".
+    public static func parse(fileName: String, parentFolder: String, bare: BareEpisodeNames = .none) -> Parsed {
         let base = (fileName as NSString).deletingPathExtension
         var parsed = Parsed()
         parsed.resolution = resolution(in: base)
         parsed.versionLabel = versionLabel(in: base)
 
-        let episodePattern = #"(?i)(?:^|[^A-Za-z0-9])S(\d{1,2})[ ._-]?E(\d{1,3})(?:[^0-9]|$)"#
+        let episodePattern = #"(?i)(?:^|[^A-Za-z0-9])S(\d{1,2})[ ._-]?E(\d{1,4})(?:[^0-9]|$)"#
         let altPattern = #"(?i)(?:^|[^0-9])(\d{1,2})x(\d{2,3})(?:[^0-9]|$)"#
+        // The library recognises these too; both have to agree on what a file is.
+        let chinesePattern = #"第\s*(\d{1,3})\s*季.*?第\s*(\d{1,4})\s*[集话話]"#
+        let spelledPattern = #"(?i)season[\s._-]*(\d{1,3})[\s._-]*episode[\s._-]*(\d{1,4})"#
         if let match = firstMatch(episodePattern, in: base),
            let season = Int(match[1]), let episode = Int(match[2]) {
             parsed.season = season
             parsed.episode = episode
             parsed.episodeTitle = episodeTitle(in: base, after: match[0])
             parsed.showTitle = showName(parentFolder: parentFolder)
-        } else if let match = firstMatch(altPattern, in: base),
+        } else if let match = firstMatch(altPattern, in: base) ?? firstMatch(chinesePattern, in: base)
+                    ?? firstMatch(spelledPattern, in: base),
                   let season = Int(match[1]), let episode = Int(match[2]) {
             parsed.season = season
             parsed.episode = episode
             parsed.episodeTitle = episodeTitle(in: base, after: match[0])
+            parsed.showTitle = showName(parentFolder: parentFolder)
+        } else if let found = bare.episode(in: fileName) {
+            parsed.season = seasonNumber(fromFolder: (parentFolder as NSString).lastPathComponent) ?? 1
+            parsed.episode = found.number
+            parsed.episodeTitle = found.title
             parsed.showTitle = showName(parentFolder: parentFolder)
         }
 
         parsed.year = year(in: base) ?? year(in: parentFolder)
         if parsed.season == nil {
             parsed.movieTitle = cleanedTitle(base)
+            // "1917.mkv", "2012 (2009).mkv": the title is a year itself.
+            if parsed.movieTitle?.isEmpty == true, let title = year(in: base) {
+                parsed.movieTitle = String(title)
+                let rest = base.range(of: String(title)).map { String(base[$0.upperBound...]) } ?? ""
+                parsed.year = year(in: rest) ?? year(in: parentFolder)
+            }
         }
         return parsed
     }
@@ -123,17 +139,24 @@ public enum VideoNaming {
     public static func showName(parentFolder: String) -> String {
         let path = parentFolder as NSString
         var name = path.lastPathComponent
-        if name.range(of: #"(?i)^(?:season|s)[ ._-]?\d{1,2}$"#, options: .regularExpression) != nil {
-            name = (parentFolder as NSString).deletingLastPathComponent
-            name = (name as NSString).lastPathComponent
+        if seasonNumber(fromFolder: name) != nil {
+            let above = ((parentFolder as NSString).deletingLastPathComponent as NSString).lastPathComponent
+            // "美剧/第一季 绝命毒师": the show follows the season.
+            if !BareEpisodeNames.isGeneric(above) || BareEpisodeNames.isOnlySeason(name) { name = above }
         }
         name = name.replacingOccurrences(of: #"\s*\((19|20)\d{2}\)\s*$"#, with: "", options: .regularExpression)
         return name.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    public static func seasonNumber(fromFolder name: String) -> Int? {
-        guard let match = firstMatch(#"(?i)^(?:season|s)[ ._-]?(\d{1,2})$"#, in: name) else { return nil }
-        return Int(match[1])
+    /// "Season 1", "S01", "第一季". What follows is a label: "第二季 1080p", "第1季 全39集".
+    public static func seasonNumber(fromFolder folder: String) -> Int? {
+        let name = BareEpisodeNames.withoutLabels(folder)
+        if let match = firstMatch(#"(?i)^(?:season[ ._-]?(\d{1,2})(?![\da-z])|s[ ._-]?(\d{1,2})(?![\da-z])(?=[^a-z]*(?:complete|end)?$))"#, in: name) {
+            return Int(match[1]) ?? Int(match[2])
+        }
+        guard let match = firstMatch(#"^第\s*([0-9０-９]{1,2}|[一二三四五六七八九十]{1,3})\s*季(?!度)"#, in: name) else { return nil }
+        let number = match[1].applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? match[1]
+        return Int(number) ?? BareEpisodeNames.value(ofNumeral: number)
     }
 
     static func resolution(in text: String) -> String? {
@@ -201,18 +224,22 @@ public enum VideoNaming {
 }
 
 public enum FolderVideoBuilder {
-    public static func local(currentURL: URL) -> [FolderVideo] {
+    /// - Parameter roots: the library's local root folders.
+    public static func local(currentURL: URL, roots: [String] = []) -> [FolderVideo] {
         let folder = currentURL.deletingLastPathComponent()
         let files = (try? FileManager.default.contentsOfDirectory(
             at: folder,
             includingPropertiesForKeys: [.isRegularFileKey],
             options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants]
         )) ?? []
+        let bare = BareEpisodeNames.local(
+            fileNames: files.map(\.lastPathComponent), folder: folder.standardizedFileURL.path, roots: roots
+        )
         var videos: [FolderVideo] = []
         for file in files {
             guard VideoNaming.videoExtensions.contains(file.pathExtension.lowercased()) else { continue }
             guard (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile != false else { continue }
-            let parsed = VideoNaming.parse(fileName: file.lastPathComponent, parentFolder: folder.path)
+            let parsed = VideoNaming.parse(fileName: file.lastPathComponent, parentFolder: folder.path, bare: bare)
             videos.append(make(
                 path: file.standardizedFileURL.path,
                 fileName: file.lastPathComponent,
@@ -228,13 +255,10 @@ public enum FolderVideoBuilder {
     public static func webdav(entries: [RemoteEntry], currentPath: String, sourceID: String? = nil) -> [FolderVideo] {
         let parent = (currentPath as NSString).deletingLastPathComponent
         var videos: [FolderVideo] = []
-        for entry in entries {
-            guard !entry.isDirectory, entry.isPlayableVideo else { continue }
-            guard (entry.path as NSString).deletingLastPathComponent == parent else { continue }
-            let parsed = VideoNaming.parse(
-                fileName: entry.name,
-                parentFolder: parent
-            )
+        let playable = entries.filter {
+            !$0.isDirectory && $0.isPlayableVideo && ($0.path as NSString).deletingLastPathComponent == parent
+        }
+        for (entry, parsed) in VideoNaming.parse(playable, in: parent) {
             videos.append(make(
                 path: entry.path,
                 fileName: entry.name,

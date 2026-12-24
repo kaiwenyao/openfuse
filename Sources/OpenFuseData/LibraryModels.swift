@@ -20,11 +20,14 @@ public struct LibraryWork: Identifiable, Hashable, Sendable {
     public var seasonCount: Int
     public var episodeCount: Int
     public var addedAt: Date
+    /// The indexed title when downloaded metadata replaced `title`. Grouping
+    /// keeps using it, so filling in details never merges or splits works.
+    public var groupingTitle: String? = nil
 }
 
 public extension LibraryWork {
     var normalizedTitle: String {
-        var value = title.replacingOccurrences(of: #"\s*\(\d{4}\)\s*$"#, with: "", options: .regularExpression)
+        var value = (groupingTitle ?? title).replacingOccurrences(of: #"\s*\(\d{4}\)\s*$"#, with: "", options: .regularExpression)
         // TMDB titles often add a localized subtitle ("示例剧：TMDB 版"). Ignore
         // the suffix when grouping so the same work from Jellyfin still merges.
         value = value.replacingOccurrences(of: #"\s*[:：·|].*$"#, with: "", options: .regularExpression)
@@ -121,6 +124,8 @@ public struct ScannedLibrary: Sendable {
     public var sourceName: String
     public var works: [ScannedWork]
     public var failedPaths: [String]
+    /// Files a full scan opened and found not to be video.
+    public var rejectedPaths: [String] = []
 
     public init(
         sourceKind: String,
@@ -225,12 +230,14 @@ public struct ParsedMediaName: Equatable, Sendable {
     public var year: Int?
     public var season: Int?
     public var episode: Int?
+    /// The name is only a position; the folder made it an episode.
+    var isBareName = false
 }
 
 public enum MediaNameParser {
     private static let episodePatterns: [NSRegularExpression] = {
         let patterns = [
-            #"(?i)[\.\s_\-]s(\d{1,3})[\s\._-]*e(\d{1,4})"#,
+            #"(?i)(?:^|[\.\s_\-])s(\d{1,3})[\s\._-]*e(\d{1,4})"#,
             #"(?i)(\d{1,2})x(\d{1,4})"#,
             #"(?i)season[\s\._-]*(\d{1,3})[\s\._-]*episode[\s\._-]*(\d{1,4})"#,
             #"第\s*(\d{1,3})\s*季.*?第\s*(\d{1,4})\s*[集话話]"#,
@@ -276,6 +283,10 @@ public enum MediaNameParser {
         if let matchRange {
             let prefix = String(base[..<matchRange.lowerBound])
             var show = clean(prefix)
+            // "Show/Season 01/S01E01.mkv" names the show two levels up.
+            if show.isEmpty, VideoNaming.seasonNumber(fromFolder: parent) != nil {
+                show = clean(VideoNaming.showName(parentFolder: grandparent + "/" + parent))
+            }
             if show.isEmpty { show = clean(parent) }
             if show.isEmpty { show = clean(grandparent) }
             let suffix = String(base[matchRange.upperBound...])

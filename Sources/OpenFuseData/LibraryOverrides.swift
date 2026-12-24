@@ -80,6 +80,25 @@ public final class LibraryOverrideStore: @unchecked Sendable {
     }
 }
 
+public extension LibraryEpisode {
+    /// The work this file is when nothing else is in its folder.
+    var filmID: String? {
+        guard let end = id.range(of: "-s", options: .backwards)?.lowerBound, id[..<end] != workID else { return nil }
+        return String(id[..<end])
+    }
+
+    /// A correction made while this file was still listed as a film of its own;
+    /// see `LibraryScanner.buildLibrary` for the ID.
+    func applyingFilmOverride(_ overrides: [String: LibraryOverride]) -> LibraryEpisode {
+        guard !overrides.isEmpty, let filmID, let override = overrides[filmID] else { return self }
+        var episode = self
+        if let title = override.title, !title.isEmpty { episode.title = title }
+        if let overview = override.overview, !overview.isEmpty { episode.overview = overview }
+        if let poster = override.poster, !poster.isEmpty { episode.poster = poster }
+        return episode
+    }
+}
+
 public extension LibraryOverride {
     func apply(to work: LibraryWork) -> LibraryWork {
         var result = work

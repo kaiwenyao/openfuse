@@ -48,7 +48,10 @@ public enum ContinueWatching {
         var folder = nsPath.deletingLastPathComponent
         let parsed = VideoNaming.parse(
             fileName: nsPath.lastPathComponent,
-            parentFolder: folder
+            parentFolder: folder,
+            // Only the listing it was opened from knew that "01.mp4" is an
+            // episode; the record says so.
+            bare: record.episodeLabel == nil ? .none : .all
         )
         guard parsed.season != nil, parsed.episode != nil else { return nil }
         if VideoNaming.seasonNumber(fromFolder: (folder as NSString).lastPathComponent) != nil {

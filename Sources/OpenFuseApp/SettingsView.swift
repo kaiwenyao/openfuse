@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(AppTheme.storageKey) private var appearance = AppTheme.system.rawValue
     @AppStorage(MetadataLanguage.settingsKey) private var metadataLanguage = MetadataLanguage.systemIdentifier
+    @AppStorage(MetadataPrefetchController.enabledKey) private var downloadsMetadata = true
     @State private var switchTarget: JellyfinSource?
     /// The 来源 section's credential sheets. Plex tokens and SMB passwords used
     /// to be write-once: expiring them meant removing the source (which also
@@ -76,6 +77,12 @@ struct SettingsView: View {
                         }
                     }
                     caption(metadataLanguageStatus + "\n决定简介、标题和集名的语种。切换后已打开的目录会按新语言重新获取资料。")
+                        .onChange(of: metadataLanguage) { _, _ in model.metadataPrefetch.languageDidChange() }
+                    Toggle("自动下载影视资料", isOn: $downloadsMetadata)
+                        .onChange(of: downloadsMetadata) { _, isOn in
+                            isOn ? model.metadataPrefetch.enqueueAll() : model.metadataPrefetch.cancel()
+                        }
+                    caption("添加来源后在后台下载简介、海报和每集标题，之后每天更新一次。WebDAV 和 SMB 只向公开影视网站查询片名和年份，不会发送服务器地址或文件路径。")
                 }
                 Section("来源") {
                     // The one place users expect to find connections instead of

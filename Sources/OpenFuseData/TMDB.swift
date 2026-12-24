@@ -43,6 +43,7 @@ public actor TMDBClient {
     private let session: URLSession
     private var detailsCache: [String: TMDBWorkDetails] = [:]
     private var seasonCache: [String: [TMDBEpisodeDetails]] = [:]
+    private let gate = MetadataGatekeeper()
 
     public init(
         apiKey: String,
@@ -67,6 +68,33 @@ public actor TMDBClient {
         return imageBaseURL.appendingPathComponent(cleaned).absoluteURL
     }
 
+    func retryNow() async { await gate.forgetOutages() }
+
+    func forgetResults() {
+        cache.removeAll()
+        detailsCache.removeAll()
+        seasonCache.removeAll()
+    }
+
+    /// One request under the shared rules. A site that is down or throttling is
+    /// recorded, so the caller does not take it for "no such work".
+    private func send(_ url: URL) async throws -> (Data, URLResponse) {
+        let host = url.host ?? ""
+        guard await gate.admit(host) else {
+            MetadataRequestContext.current?.recordFailure()
+            throw TMDBError.network("暂时无法访问")
+        }
+        do {
+            let (data, response) = try await session.data(from: url)
+            if await !gate.accept(response, host: host) { MetadataRequestContext.current?.recordFailure() }
+            return (data, response)
+        } catch {
+            await gate.noAnswer(from: host)
+            MetadataRequestContext.current?.recordFailure()
+            throw error
+        }
+    }
+
     public func candidates(title: String, year: Int?, kind: LibraryKind, limit: Int = 5) async -> [TMDBMatch] {
         await searchResults(title: title, year: year, kind: kind, limit: limit)
     }
@@ -74,8 +102,9 @@ public actor TMDBClient {
     public func match(title: String, year: Int?, kind: LibraryKind) async -> TMDBMatch? {
         let key = "\(kind.rawValue)|\(title.lowercased())|\(year ?? 0)"
         if let cached = cache[key] { return cached }
+        let failuresBefore = MetadataRequestContext.current?.failures ?? 0
         let result = await searchResults(title: title, year: year, kind: kind, limit: 1).first
-        cache[key] = result
+        if (MetadataRequestContext.current?.failures ?? 0) == failuresBefore { cache[key] = result }
         return result
     }
 
@@ -96,7 +125,7 @@ public actor TMDBClient {
         components?.queryItems = query
         guard let url = components?.url else { return [] }
         do {
-            let (data, response) = try await session.data(from: url)
+            let (data, response) = try await send(url)
             guard let http = response as? HTTPURLResponse else { return [] }
             guard (200..<300).contains(http.statusCode) else { return [] }
             let decoded = try JSONDecoder().decode(TMDBSearchResponse.self, from: data)
@@ -298,7 +327,7 @@ extension TMDBClient {
     }
 
     private func data(from url: URL) async throws -> Data {
-        let (data, response) = try await session.data(from: url)
+        let (data, response) = try await send(url)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw TMDBError.httpStatus((response as? HTTPURLResponse)?.statusCode ?? -1)
         }

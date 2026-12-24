@@ -219,6 +219,10 @@ public enum LibraryScanner {
 
     // MARK: - Generic grouping
 
+    static func filmID(sourceKind: String, sourceID: String, relativePath: String) -> String {
+        LibraryID.hash("\(sourceID)|movie|\(relativePath)", prefix: sourceKind + "-")
+    }
+
     static func buildLibrary(
         candidates: [FileCandidate],
         sourceKind: String,
@@ -238,9 +242,29 @@ public enum LibraryScanner {
         var movies: [(ParsedMediaName, FileCandidate)] = []
         var series: [String: SeriesBucket] = [:]
 
+        let bareNames = Dictionary(grouping: candidates) { ($0.relativePath as NSString).deletingLastPathComponent }
+            .mapValues { files in
+                BareEpisodeNames(
+                    fileNames: files.map(\.name),
+                    folder: (files[0].relativePath as NSString).deletingLastPathComponent
+                )
+            }
+        let showTitles = BareEpisodeNames.showTitles(
+            Dictionary(grouping: candidates) { ($0.relativePath as NSString).deletingLastPathComponent }
+                .reduce(into: [:]) { $0[$1.key] = (bareNames[$1.key] ?? .none, $1.value.map(\.name)) }
+        )
         for candidate in candidates {
+            let folder = (candidate.relativePath as NSString).deletingLastPathComponent
             let fakeURL = URL(fileURLWithPath: candidate.relativePath.isEmpty ? candidate.name : candidate.relativePath)
-            let parsed = MediaNameParser.parse(fileURL: fakeURL, relativePath: candidate.relativePath)
+            var parsed = MediaNameParser.parse(fileURL: fakeURL, relativePath: candidate.relativePath)
+            if parsed.kind == .movie, let bare = bareNames[folder], bare.episode(in: candidate.name) != nil {
+                let named = VideoNaming.parse(fileName: candidate.name, parentFolder: folder, bare: bare)
+                parsed = ParsedMediaName(
+                    kind: .series, showTitle: showTitles[folder] ?? "",
+                    episodeTitle: named.episodeTitle, year: named.year, season: named.season, episode: named.episode
+                )
+                parsed.isBareName = true
+            }
             if parsed.kind == .series, let episode = parsed.episode {
                 var season = parsed.season ?? 1
                 if season < 1 { season = 1 }
@@ -273,7 +297,7 @@ public enum LibraryScanner {
 
         for (parsed, candidate) in movies {
             let title = candidate.nfo?.title ?? parsed.showTitle
-            let workID = LibraryID.hash("\(sourceID)|movie|\(candidate.relativePath)", prefix: sourceKind == "local" ? "local-" : "\(sourceKind)-")
+            let workID = filmID(sourceKind: sourceKind, sourceID: sourceID, relativePath: candidate.relativePath)
             let episodeID = workID + "-main"
             let versionID = episodeID + "-v0"
             let poster = candidate.nfo?.posterPath.map { PosterRef.file($0) }
@@ -334,7 +358,12 @@ public enum LibraryScanner {
             for (parsed, candidate) in bucket.episodes {
                 let season = max(1, parsed.season ?? 1)
                 let episode = max(1, parsed.episode ?? 1)
-                let episodeID = workID + "-s\(season)e\(episode)-" + String(LibraryID.hash(candidate.relativePath).prefix(8))
+                // "01.mp4" is a film until its folder holds more of them. The
+                // ID keeps the film's, so the user's corrections are found.
+                let episodeID = parsed.isBareName
+                    ? filmID(sourceKind: sourceKind, sourceID: sourceID, relativePath: candidate.relativePath)
+                        + "-s\(season)e\(episode)"
+                    : workID + "-s\(season)e\(episode)-" + String(LibraryID.hash(candidate.relativePath).prefix(8))
                 let versionID = episodeID + "-v0"
                 let version = ScannedVersion(
                     id: versionID,
@@ -731,6 +760,7 @@ public enum LibraryScanner {
         var visited = 0
         var downloadedPosters = 0
         var failedPaths: [String] = []
+        var rejectedPaths: [String] = []
         if let posterCacheDirectory {
             try? FileManager.default.createDirectory(at: posterCacheDirectory, withIntermediateDirectories: true)
         }
@@ -890,6 +920,7 @@ public enum LibraryScanner {
 
                 if let (header, _) = try? await client.fetch(path: entry.path, range: 0..<64),
                    !MediaSignature.looksLikeVideo(name: entry.name, header: header) {
+                    rejectedPaths.append(entry.path)
                     continue
                 }
                 let probe = await probeRemoteHeight(entry.path)
@@ -914,12 +945,14 @@ public enum LibraryScanner {
             if visited > maxFiles { break }
         }
         if candidates.isEmpty { throw LibraryScanError.noMedia }
-        return buildLibrary(
+        var library = buildLibrary(
             candidates: candidates,
             sourceKind: "webdav",
             sourceID: source.id,
             sourceName: source.name,
             failedPaths: failedPaths
         )
+        library.rejectedPaths = rejectedPaths
+        return library
     }
 }
