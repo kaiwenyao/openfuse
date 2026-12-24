@@ -2581,7 +2581,7 @@ final class AppModel: ObservableObject {
         )
         if override.title == nil, override.year == nil, override.overview == nil,
            override.poster == nil, override.mergeGroupID == nil {
-            clearOverride(workID: workID)
+            clearOverride(workID: workID, includingEpisodes: false)
             return
         }
         do {
@@ -2660,10 +2660,14 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func clearOverride(workID: String) {
+    func clearOverride(workID: String, includingEpisodes: Bool = true) {
         do {
-            try libraryOverrideStore.remove(workID: workID)
-            libraryOverrides.removeValue(forKey: workID)
+            // Also what was corrected while an episode was still listed as a film.
+            let episodes = includingEpisodes ? libraryEpisodes(workID: workID).compactMap(\.filmID) : []
+            for id in [workID] + episodes where libraryOverrides[id] != nil {
+                try libraryOverrideStore.remove(workID: id)
+                libraryOverrides.removeValue(forKey: id)
+            }
             reloadLibrary()
             if let updated = currentWork(id: workID) {
                 route = .library(updated)

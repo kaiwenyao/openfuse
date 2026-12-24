@@ -39,13 +39,17 @@ public struct BareEpisodeNames: Equatable, Sendable {
         var spelled = Set<Int>()
         var digits = Set<Int>()
         var isPadded = false
+        var hasFourDigits = false
         for position in fileNames.filter(isVideo).compactMap(position) {
+            hasFourDigits = hasFourDigits || position.hasFourDigits
             if position.isSpelled { spelled.insert(position.number) } else { digits.insert(position.number) }
             isPadded = isPadded || position.isPadded
         }
         let numbers = spelled.union(digits)
         let isSeason = VideoNaming.seasonNumber(fromFolder: (folder as NSString).lastPathComponent) != nil
-        let acceptsDigits = !digits.isEmpty
+        // "0501", "0502": home videos named by date.
+        let areDates = hasFourDigits && (numbers.min() ?? 0) >= 100
+        let acceptsDigits = !digits.isEmpty && !areDates
             && isSeries(numbers, hinted: isPadded || !spelled.isEmpty, inSeasonFolder: isSeason)
         return BareEpisodeNames(
             acceptsSpelled: spelled.count > 1 || (acceptsDigits && !spelled.isEmpty), acceptsDigits: acceptsDigits
@@ -66,6 +70,7 @@ public struct BareEpisodeNames: Equatable, Sendable {
         var title: String?
         var isSpelled: Bool
         var isPadded = false
+        var hasFourDigits = false
     }
 
     private static func isVideo(_ name: String) -> Bool {
@@ -78,17 +83,28 @@ public struct BareEpisodeNames: Equatable, Sendable {
     private static let chinese = try! NSRegularExpression(pattern: #"^第\s*(\d{1,4}|[一二三四五六七八九十]{1,3})\s*[集话話期回](.*)$"#)
     private static let latin = try! NSRegularExpression(pattern: #"(?i)^(?:ep?|episode)[\s._-]*(\d{1,4})$"#)
 
+    private static let separators = CharacterSet(charactersIn: " ._-–—:")
+    private static let episodeCount = try! NSRegularExpression(pattern: #"[\s._-]*(?:全\s*\d+\s*[集话話回]|\d+\s*[集话話回]全|全集|完结).*$"#)
+
+    /// Without brackets, quality tags and "全39集".
+    static func withoutLabels(_ name: String) -> String {
+        [quality, episodeCount].reduce(name) { text, labels in
+            labels.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
+        }.trimmingCharacters(in: separators)
+    }
+
     private static func position(_ fileName: String) -> Position? {
         var base = (fileName as NSString).deletingPathExtension
-        base = base.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? base
-        base = quality.stringByReplacingMatches(in: base, range: NSRange(base.startIndex..., in: base), withTemplate: "")
-        let separators = CharacterSet(charactersIn: " ._-–—:")
-        base = base.trimmingCharacters(in: separators)
+        // Only the digits: a Japanese title keeps its full-width letters.
+        base = String(String.UnicodeScalarView(base.unicodeScalars.map { scalar in
+            (0xFF10...0xFF19).contains(scalar.value) ? Unicode.Scalar(UInt8(scalar.value - 0xFF10 + 48)) : scalar
+        }))
+        base = withoutLabels(base)
         let range = NSRange(base.startIndex..., in: base)
         if let match = chinese.firstMatch(in: base, range: range),
            let digits = Range(match.range(at: 1), in: base), let rest = Range(match.range(at: 2), in: base),
            let number = Int(base[digits]) ?? value(ofNumeral: String(base[digits])), number > 0 {
-            let title = base[rest].trimmingCharacters(in: separators)
+            let title = String(base[rest]).trimmingCharacters(in: separators)
             return Position(number: number, title: title.isEmpty ? nil : title, isSpelled: true)
         }
         if let match = latin.firstMatch(in: base, range: range),
@@ -98,11 +114,11 @@ public struct BareEpisodeNames: Equatable, Sendable {
         // A year is a film or a date, never an episode, and "9 (2009)" is a film.
         guard VideoNaming.year(in: fileName) == nil, (1...4).contains(base.utf8.count), base.utf8.allSatisfy({ (48...57).contains($0) }),
               let number = Int(base), number > 0, !(1900...2099).contains(number) else { return nil }
-        return Position(number: number, isSpelled: false, isPadded: base.hasPrefix("0"))
+        return Position(number: number, isSpelled: false, isPadded: base.hasPrefix("0"), hasFourDigits: base.count == 4)
     }
 
     /// 一 … 九十九.
-    private static func value(ofNumeral text: String) -> Int? {
+    static func value(ofNumeral text: String) -> Int? {
         let ones = Array("一二三四五六七八九")
         let parts = text.split(separator: "十", omittingEmptySubsequences: false)
         func one(_ part: Substring, empty: Int) -> Int? {
@@ -142,12 +158,20 @@ public struct BareEpisodeNames: Equatable, Sendable {
         "documents", "newfolder", "untitledfolder", "other", "others", "misc", "temp", "tmp", "nas", "public", "share",
         "shared", "home", "dcim", "camera", "photos", "recordings", "specials", "special", "sp", "ova", "extras",
         "extra", "bonus", "trailers", "sample", "samples", "disc", "disk", "cd", "dvd", "bluray", "bdmv", "stream",
-        "p", "k", "uhd", "hd", "hdr", "kuhd", "khdr",
+        "part", "pt", "vol", "volume", "chapter", "season", "s", "ep", "episode", "episodes", "p", "k", "uhd", "hd", "hdr", "kuhd", "khdr",
     ]
 
+    /// "第一部", "上", "国语中字": which part or version this is, not of what.
+    /// Two shows with such a folder each would become one.
+    private static let partOrVersion = try! NSRegularExpression(pattern:
+        #"^(?:第\s*[\d一二三四五六七八九十百]+\s*[季部章卷辑輯篇集回期]|[上中下前后後][部集篇卷季]?|(?:[国國粤粵英日韩韓中双雙原][语語文英字]|中英|字幕|配音|[中双雙无無内內外]?[字挂掛嵌]|版|[高超蓝藍标標]清|原声|原聲|[\s._&+-])+)$"#)
+
     private static func canNameShow(_ folder: String) -> Bool {
-        let title = VideoNaming.showName(parentFolder: folder)
-        guard VideoNaming.seasonNumber(fromFolder: title) == nil else { return false }
+        let name = VideoNaming.showName(parentFolder: folder)
+        let title = withoutLabels(name)
+        guard VideoNaming.seasonNumber(fromFolder: name) == nil, !MediaNameParser.clean(title).isEmpty,
+              partOrVersion.firstMatch(in: title, range: NSRange(title.startIndex..., in: title)) == nil
+        else { return false }
         let letters = String(String.UnicodeScalarView(title.lowercased().unicodeScalars.filter(CharacterSet.letters.contains)))
         return !letters.isEmpty && !genericNames.contains(letters)
     }

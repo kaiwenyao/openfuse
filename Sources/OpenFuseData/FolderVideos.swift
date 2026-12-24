@@ -147,13 +147,13 @@ public enum VideoNaming {
         return name.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    public static func seasonNumber(fromFolder name: String) -> Int? {
+    /// "Season 1", "S01", "第一季", also with a label: "第二季 1080p", "第1季 全39集".
+    public static func seasonNumber(fromFolder folder: String) -> Int? {
+        let name = BareEpisodeNames.withoutLabels(folder)
         if let match = firstMatch(#"(?i)^(?:season|s)[ ._-]?(\d{1,2})$"#, in: name) { return Int(match[1]) }
-        guard let match = firstMatch(#"^第\s*([0-9０-９]{1,2}|[一二三四五六七八九十]{1,2})\s*季$"#, in: name) else { return nil }
+        guard let match = firstMatch(#"^第\s*([0-9０-９]{1,2}|[一二三四五六七八九十]{1,3})\s*季$"#, in: name) else { return nil }
         let number = match[1].applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? match[1]
-        let numerals = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十",
-                        "十一", "十二", "十三", "十四", "十五", "十六", "十七", "十八", "十九", "二十"]
-        return Int(number) ?? numerals.firstIndex(of: number).map { $0 + 1 }
+        return Int(number) ?? BareEpisodeNames.value(ofNumeral: number)
     }
 
     static func resolution(in text: String) -> String? {
