@@ -3593,6 +3593,9 @@ final class PlayerModel: ObservableObject {
     private var lastCacheEventAt: Date?
     private var lastPositionChangeAt = Date()
     private var reconnectPosition: Double?
+    /// The stream ended before the video did. Keeps the 连接中断 panel up until
+    /// the user retries; the cache timer must not clear it.
+    private var isStreamInterrupted = false
     private var cacheStalenessTimer: Timer?
     private var volumeHUDWorkItem: DispatchWorkItem?
     private var subtitleNoticeWorkItem: DispatchWorkItem?
@@ -3844,7 +3847,7 @@ final class PlayerModel: ObservableObject {
             }
             if abs(value - self.position) > 0.03 {
                 self.lastPositionChangeAt = Date()
-                self.isNetworkStalled = false
+                if !self.isStreamInterrupted { self.isNetworkStalled = false }
             }
             self.position = value
             self.clock.update(position: value)
@@ -3891,7 +3894,11 @@ final class PlayerModel: ObservableObject {
         engine.onEndFile = { [weak self] reason in
             guard let self else { return }
             if reason == "eof" {
-                self.finishPlaybackIfNeeded()
+                // Nothing is loaded any more, so only the last known times are left.
+                self.handleStreamEnd(PlaybackEndSnapshot(position: self.position, duration: self.duration))
+            } else if reason == "error", self.reconnectPosition != nil {
+                // The retry failed too: keep offering it.
+                self.interruptPlayback()
             } else if reason == "error" {
                 self.isOpening = false
                 self.isReconnecting = false
@@ -3899,8 +3906,8 @@ final class PlayerModel: ObservableObject {
                 self.statusMessage = "无法播放该文件，请检查来源或网络"
             }
         }
-        engine.onEOFReached = { [weak self] in
-            self?.finishPlaybackIfNeeded()
+        engine.onEOFReached = { [weak self] end in
+            self?.handleStreamEnd(end)
         }
         engine.onCacheChanged = { [weak self] buffered in
             self?.clock.update(buffered: buffered)
@@ -4204,8 +4211,9 @@ final class PlayerModel: ObservableObject {
     /// Triggered by the user pressing play/space/right-click on the
     /// "连接中断" HUD; mpv's HTTP layer has already exhausted its own retries.
     private func reconnect() {
-        guard item.isRemote, duration > 0 else { return }
+        guard item.isRemote else { return }
         let target = displayPosition
+        isStreamInterrupted = false
         reconnectPosition = target
         isReconnecting = true
         isOpening = true
@@ -4218,6 +4226,11 @@ final class PlayerModel: ObservableObject {
         lastCacheEventAt = nil
         lastPositionChangeAt = Date()
         clock.reset(position: target)
+        // The reloaded file starts at 0 until the seek lands; that must not
+        // replace the resume position.
+        seekTarget = target
+        seekIssuedAt = Date()
+        seekRetryCount = 0
         // The reloaded file has no subtitle tracks yet; allow the external
         // sidecars to be added again while keeping the saved track choice.
         didAddExternalSubtitles = false
@@ -4286,6 +4299,7 @@ final class PlayerModel: ObservableObject {
                     }
                 }
 
+                guard !self.isStreamInterrupted else { return }
                 guard !self.userPaused, !self.isOpening, self.duration > 0,
                       self.position < self.duration - 1.0 else {
                     self.isNetworkStalled = false
@@ -4600,9 +4614,24 @@ final class PlayerModel: ObservableObject {
         }
     }
 
-    private func finishPlaybackIfNeeded() {
+    private func handleStreamEnd(_ end: PlaybackEndSnapshot) {
         guard !hasFinished, fileLoaded else { return }
-        finishPlayback()
+        switch PlaybackEndPolicy.verdict(isRemote: item.isRemote, end: end) {
+        case .finished: finishPlayback()
+        case .interrupted: interruptPlayback()
+        }
+    }
+
+    /// The connection dropped mid-video: offer a retry at this position and
+    /// leave the item unfinished, here and on the server.
+    private func interruptPlayback() {
+        isStreamInterrupted = true
+        isOpening = false
+        isReconnecting = false
+        isBuffering = false
+        isNetworkStalled = true
+        saveProgress()
+        pinControls()
     }
 
     private func finishPlayback() {
