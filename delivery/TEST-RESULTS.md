@@ -1,5 +1,16 @@
 # OpenFuse macOS 交付验证
 
+## 0.12.2 电影信息页
+
+- 构建提交 `2bb8e8c`，Apple Silicon，验证环境为 macOS 27.3.1。
+- `swift test` 347 项，0 失败，2 项实网用例按设计跳过。
+- 在 **ZIP 解包后的发布包应用** 上运行 `Scripts/run-movie-detail.sh`（`OPENFUSE_MOVIE_DETAIL_APP` 指向解包应用、`OPENFUSE_SKIP_BUILD=1`）：单影片详情（含 `Subs/` 子目录、长简介展开、片长/类型/上映日期/多源评分/导演与演员）、同片双版本归并、第 2 版本选择与真实起播 2160p 文件、多电影目录逐片资料页，全部 PASS；实窗截图已目视检查。
+- `run-season-overviews`、`run-webdav-metadata`、`run-ux-polish` 均通过。字幕偏移与同文件夹选集段在超时前通过；不带模态 sheet 的 GoT / 进击的巨人 / 电影 / 无 key 目录资料回退断言通过。
+- 既有 `run-three-features.sh` 在 `OPENFUSE_SHOW_METADATA_DETAIL=1` 打开 SwiftUI sheet 后未响应 `--quit-after 10` 退出（该 sheet 与退出代码本轮未改；运行 20 分钟后由外层超时终止）。
+- ZIP 完整性、SHA-256、`codesign --verify --deep --strict`、无指向 `/opt/homebrew` 或 `/usr/local` 的动态库依赖、离线安装到临时目录（`--no-launch --sign adhoc`）均通过。
+- 未验证：真实 OpenList 与真实 TMDB/OMDb 在线账户（本轮使用本地 WebDAV 与本地 TMDB/OMDb fixture）。
+- SHA-256 为 `518a0d072ca09558d246a368b10e8808f6d7e2680b6a9487d429d4c93df0b2a7`。
+
 ## 0.12.1 断线处理
 
 - 构建提交 `8498904`，Apple Silicon，验证环境为 macOS 27.3。

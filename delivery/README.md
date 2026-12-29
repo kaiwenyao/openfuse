@@ -1,6 +1,6 @@
-# OpenFuse 0.12.1 · macOS 交付包
+# OpenFuse 0.12.2 · macOS 交付包
 
-修复断线被当作播完、跳到下一集的问题。0.12 系列：按住左键拖动播放窗口，加载时显示实时速度，打开远程文件夹不再误点，自动下载并缓存影视资料，修复字幕偏移，一行命令安装。[记录](../Docs/0.12.0-PLAYBACK-METADATA.md)
+WebDAV 电影信息页对齐电视剧详情页：大图、片长、类型、评分、简介、演职员、同片多版本选择与多电影逐片资料。保留断线播放修复，以及 0.12 系列的窗口拖动、加载速度、影视资料下载和字幕偏移。
 
 ## 安装
 
@@ -24,8 +24,8 @@ bash install-openfuse-macos.sh --app OpenFuse-macos.zip
 
 | 路径 | 说明 |
 | --- | --- |
-| `OpenFuse-macos.zip` | Apple Silicon 自包含应用。版本为 `0.12.1`，构建提交为 `8498904`。 |
-| `OpenFuse-macos.zip.sha256` | `2bb6700d2f07cbabec68fc6b2d496cd0f0c44bd1c1c8964f56bc1012f11d0cc2` |
+| `OpenFuse-macos.zip` | Apple Silicon 自包含应用。版本为 `0.12.2`，构建提交为 `2bb8e8c`。 |
+| `OpenFuse-macos.zip.sha256` | `518a0d072ca09558d246a368b10e8808f6d7e2680b6a9487d429d4c93df0b2a7` |
 | `install-openfuse-macos.sh` | 安装和升级脚本 |
-| `TEST-RESULTS.md` | 0.12.1 安装包验收及历史测试结果 |
+| `TEST-RESULTS.md` | 0.12.2 安装包验收及历史测试结果 |
 | `screenshots/`、`recording/`、`evidence/` | 0.9.2 界面改版的历史截图、录屏与运行时报告 |
