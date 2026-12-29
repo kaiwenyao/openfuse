@@ -28,6 +28,7 @@ if [[ "${OPENFUSE_SKIP_BUILD:-0}" != "1" ]]; then Scripts/build-app.sh >/dev/nul
 
 rm -rf "$OUT"
 mkdir -p "$ROOT/Movies/Inception (2010)/Subs" \
+         "$ROOT/Movies/Suzume (2022)" \
          "$ROOT/Movies/Inception Versions" \
          "$ROOT/Movies/Mixed" \
          "$OUT/support"
@@ -39,6 +40,7 @@ copy_fixture "$ROOT/Movies/Inception Versions/Inception.2010.1080p.BluRay.mkv"
 copy_fixture "$ROOT/Movies/Inception Versions/Inception.2010.2160p.WEB-DL.mkv"
 copy_fixture "$ROOT/Movies/Mixed/Inception.2010.1080p.mkv"
 copy_fixture "$ROOT/Movies/Mixed/Interstellar.2014.1080p.mkv"
+copy_fixture "$ROOT/Movies/Suzume (2022)/Suzume (2022).mkv"
 
 free_port() { python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()'; }
 META_PORT=$(free_port)
@@ -86,11 +88,16 @@ run() {
   cp "$support/Acceptance/metadata.json" "$OUT/$name.metadata.json" 2>/dev/null || true
 }
 
+run single-collapsed "Movies/Inception (2010)"
 run single "Movies/Inception (2010)" OPENFUSE_EXPAND_OVERVIEW=1
 run versions-default "Movies/Inception Versions"
 run versions-select2 "Movies/Inception Versions" OPENFUSE_SELECT_MOVIE_VERSION=2
 run play "Movies/Inception Versions" OPENFUSE_SELECT_MOVIE_VERSION=2 OPENFUSE_BROWSER_PLAY_FIRST=1
 run mixed "Movies/Mixed"
+# No TMDB/OMDb key: exercise the Wikipedia/Wikidata non-free poster path.
+run wiki-poster "Movies/Suzume (2022)" \
+    OPENFUSE_TMDB_API_KEY="" OPENFUSE_OMDB_API_KEY="" \
+    OPENFUSE_PUBLIC_METADATA_BASE_URL="http://127.0.0.1:$META_PORT"
 
 python3 - "$OUT" <<'PY'
 import json, os, sys
@@ -142,6 +149,78 @@ check(movie.get("workOverviewLanguage") == "zh-Hans",
       f"single: overview language ({movie.get('workOverviewLanguage')!r})")
 check(movie.get("workOverviewExpanded") is True,
       f"single: OPENFUSE_EXPAND_OVERVIEW expanded the 4-line overview ({movie.get('workOverviewExpanded')!r})")
+
+# Pixel-level check on the real screenshots: the solid poster color block must
+# occupy the exact same rectangle before and after expanding the synopsis.
+import subprocess
+collapsed = load("single-collapsed", "movie")
+poster_probe = r'''import AppKit
+func box(_ path: String, _ target: (Int, Int, Int)) -> String {
+    guard let fileData = try? Data(contentsOf: URL(fileURLWithPath: path)),
+          let src = NSBitmapImageRep(data: fileData),
+          let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: src.pixelsWide, pixelsHigh: src.pixelsHigh,
+                                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 32),
+          let data = rep.bitmapData else { return "0,0,0,0,0" }
+    let ctx = NSGraphicsContext(bitmapImageRep: rep)
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = ctx
+    src.draw(in: NSRect(x: 0, y: 0, width: src.pixelsWide, height: src.pixelsHigh))
+    NSGraphicsContext.restoreGraphicsState()
+    let w = rep.pixelsWide, h = rep.pixelsHigh, bpp = rep.bitsPerPixel / 8
+    var minX = w, minY = h, maxX = -1, maxY = -1, count = 0
+    for y in 0..<h {
+        for x in 0..<w {
+            let p = data + y * rep.bytesPerRow + x * bpp
+            let r = Int(p[0]), g = Int(p[1]), b = Int(p[2])
+            if abs(r - target.0) <= 12 && abs(g - target.1) <= 12 && abs(b - target.2) <= 12 {
+                minX = min(minX, x); minY = min(minY, y); maxX = max(maxX, x); maxY = max(maxY, y); count += 1
+            }
+        }
+    }
+    return "\(minX),\(minY),\(maxX),\(maxY),\(count)"
+}
+print(box(CommandLine.arguments[1], (0x1b, 0x3b, 0x4b)) + " " + box(CommandLine.arguments[2], (0x1b, 0x3b, 0x4b)) + " " + box(CommandLine.arguments[3], (0xc8, 0x5a, 0x8a)))
+'''
+probe_src = os.path.join(out, "poster-probe.swift")
+probe_bin = os.path.join(out, "poster-probe")
+with open(probe_src, "w") as fh:
+    fh.write(poster_probe)
+build = subprocess.run(["swiftc", "-O", probe_src, "-o", probe_bin], capture_output=True, text=True)
+if build.returncode != 0:
+    check(False, f"poster: failed to compile screenshot pixel probe ({build.stderr[:300]})")
+else:
+    raw = subprocess.run([probe_bin, os.path.join(out, "single-collapsed.png"),
+                          os.path.join(out, "single.png"), os.path.join(out, "wiki-poster.png")],
+                         capture_output=True, text=True).stdout.split()
+    def rect_and_count(s):
+        parts = [int(v) for v in s.split(",")]
+        return parts[:4], parts[4]
+    collapsed_rect, collapsed_n = rect_and_count(raw[0]) if len(raw) == 3 else ([0]*4, 0)
+    expanded_rect, expanded_n = rect_and_count(raw[1]) if len(raw) == 3 else ([0]*4, 0)
+    wiki_rect, wiki_n = rect_and_count(raw[2]) if len(raw) == 3 else ([0]*4, 0)
+    check(not collapsed.get("workOverviewExpanded"), "poster: collapsed baseline did not auto-expand overview")
+    check(collapsed_n > 100000 and collapsed_rect == expanded_rect,
+          f"poster: expanding synopsis leaves poster pixels fixed ({collapsed_rect!r} -> {expanded_rect!r}, pixels={collapsed_n})")
+    check(wiki_n > 100000, f"wiki-poster: rendered poster pixels visible in screenshot ({wiki_rect!r}, pixels={wiki_n})")
+check(bool(movie.get("workPosterURL")),
+      f"poster: movie page carries poster URL ({movie.get('workPosterURL')!r})")
+
+# A2 · Wikipedia non-free poster without TMDB: requested and actually downloaded.
+wiki_movie = load("wiki-poster", "movie")
+wiki_meta = load("wiki-poster", "metadata")
+check(wiki_movie.get("page") == "movie" and wiki_movie.get("workTitle") == "铃芽之旅",
+      f"wiki-poster: Wikipedia fallback movie page ({wiki_movie.get('workTitle')!r})")
+check((wiki_movie.get("workPosterURL") or "").endswith("/img/poster-suzume.png"),
+      f"wiki-poster: non-free Wikipedia thumbnail resolved ({wiki_movie.get('workPosterURL')!r})")
+check(wiki_meta.get("matchState") == "matched",
+      f"wiki-poster: full match once poster is present ({wiki_meta.get('matchState')!r})")
+img_cache = os.path.join(out, "support", "wiki-poster", "ImageCache")
+cached_images = [os.path.getsize(os.path.join(img_cache, f)) for f in os.listdir(img_cache)
+                 if os.path.isfile(os.path.join(img_cache, f))] if os.path.isdir(img_cache) else []
+check(any(size > 1000 for size in cached_images),
+      f"wiki-poster: poster image downloaded into ImageCache ({cached_images!r})")
+screenshot("wiki-poster")
 check(movie.get("versionCount") == 1, f"single: one version ({movie.get('versionCount')!r})")
 check(movie.get("selectedFile") == "Inception.2010.1080p.BluRay.mkv",
       f"single: selected file ({movie.get('selectedFile')!r})")

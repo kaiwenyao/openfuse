@@ -466,7 +466,7 @@ struct WebDAVBrowserView: View {
     private func workDetailSkeleton(title: String, items: [RemoteEntry]) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
-                HStack(alignment: .bottom, spacing: 30) {
+                HStack(alignment: .top, spacing: 30) {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .fill(Theme.elevated)
                         .frame(width: 210, height: 315)
@@ -557,7 +557,7 @@ struct WebDAVBrowserView: View {
     }
 
     private func seasonHero(_ metadata: DirectoryMetadata) -> some View {
-        HStack(alignment: .bottom, spacing: 30) {
+        HStack(alignment: .top, spacing: 30) {
             poster(url: metadata.work.posterURL, width: 210)
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -787,7 +787,7 @@ struct WebDAVBrowserView: View {
 
     private func movieHero(_ metadata: DirectoryMetadata) -> some View {
         let work = metadata.work
-        return HStack(alignment: .bottom, spacing: 30) {
+        return HStack(alignment: .top, spacing: 30) {
             poster(url: work.posterURL, width: 210, systemImage: "film")
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -1013,6 +1013,7 @@ struct WebDAVBrowserView: View {
             "page": showRawFiles ? "raw" : (isMovieDetail ? "movie" : (isMultiMoviePage ? "movies" : "directory")),
             "path": currentPath,
             "workTitle": work.title,
+            "workPosterURL": work.posterURL ?? "",
             "workYear": work.year as Any,
             "workOverview": work.overview ?? "",
             "workOverviewLength": (work.overview ?? "").count,
