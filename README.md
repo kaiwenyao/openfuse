@@ -90,7 +90,7 @@ curl -fsSL https://github.com/kaiwenyao/openfuse/releases/latest/download/instal
 | 用途 | 命令 |
 | --- | --- |
 | 离线安装已下载的 ZIP | `bash install-openfuse-macos.sh --app OpenFuse-macos.zip` |
-| 安装指定版本 | `bash install-openfuse-macos.sh --release v0.12.2` |
+| 安装指定版本 | `bash install-openfuse-macos.sh --release v0.12.3` |
 | 安装到其他目录 | `bash install-openfuse-macos.sh --prefix ~/Applications` |
 | 卸载（保留来源和观看记录） | `bash install-openfuse-macos.sh --uninstall` |
 
@@ -133,9 +133,9 @@ curl -fsSL https://github.com/kaiwenyao/openfuse/releases/latest/download/instal
 
 ## 最新版本
 
-**0.12.2**（2026-12-29）：WebDAV 电影信息页对齐电视剧详情页，直接展示海报、片长、类型、评分、简介和演职员；同片多版本归并选择并播放所选版本，多电影目录逐片展示资料。
+**0.12.3**（2026-12-29）：展开简介时电影海报不再移动；修复未配置 TMDB 时《铃芽之旅》等电影因 Wikipedia 版权过滤导致海报缺失的问题，旧无海报缓存自动刷新。
 
-**0.12.1**（2026-12-24）：修复播放网络视频时断线被当作播完、跳到下一集的问题；现在保留进度，可以从断开处重试。
+**0.12.2**（2026-12-29）：WebDAV 电影信息页对齐电视剧详情页，直接展示海报、片长、类型、评分、简介和演职员；同片多版本归并选择并播放所选版本，多电影目录逐片展示资料。
 
 完整的版本记录见 [CHANGELOG.md](CHANGELOG.md)。
 
