@@ -45,7 +45,10 @@ struct WebDAVBrowserView: View {
     @AppStorage("openfuse.browser.layout") private var layout: BrowserLayout = .grid
     @AppStorage("openfuse.browser.showOtherFiles") private var showOtherFiles = false
     @State private var selectedEpisodePath: String?
+    @State private var selectedMoviePath: String?
     @State private var showRawFiles = false
+    @State private var autoSelectedMovie = false
+    @State private var debugMovieOverviewExpanded: Bool?
     @State private var seasonPreview: DirectoryMetadata?
     @State private var seasonPreviewEntry: RemoteEntry?
     @State private var gridWidth: CGFloat = 0
@@ -103,6 +106,7 @@ struct WebDAVBrowserView: View {
         }
         .onChange(of: layout) { _, _ in writeDebugBrowser() }
         .onChange(of: showOtherFiles) { _, _ in writeDebugBrowser() }
+        .onChange(of: showRawFiles) { _, _ in writeDebugMovie() }
         .task {
             await playFirstVideoIfRequested()
         }
@@ -119,8 +123,10 @@ struct WebDAVBrowserView: View {
 
     /// Work pages take their tint from the poster; plain folders stay neutral.
     private var ambientPoster: URL? {
-        let work = isSeasonDetail && !showRawFiles ? directoryMetadata?.work : seasonPreview?.work
-        return work?.posterURL.flatMap(URL.init(string:))
+        if !showRawFiles, let metadata = directoryMetadata, isSeasonDetail || isMovieDetail || isMultiMoviePage {
+            return metadata.work.posterURL.flatMap(URL.init(string:))
+        }
+        return seasonPreview?.work.posterURL.flatMap(URL.init(string:))
     }
 
     @ToolbarContentBuilder
@@ -163,7 +169,7 @@ struct WebDAVBrowserView: View {
             .help("刷新")
             Menu {
                 Toggle("显示其他文件", isOn: $showOtherFiles)
-                if isSeasonDetail {
+                if isSeasonDetail || isMovieDetail || isMultiMoviePage || isMovieFolderCandidate {
                     Toggle("按文件显示", isOn: $showRawFiles)
                 }
                 if hasVideos {
@@ -181,6 +187,9 @@ struct WebDAVBrowserView: View {
     private var showsFileList: Bool {
         if entries.isEmpty { return false }
         if isSeasonDetail && !showRawFiles && (directoryMetadata != nil || metadataLoading) { return false }
+        if !showRawFiles && (isMovieDetail || isMultiMoviePage || (directoryMetadata == nil && metadataLoading && isMovieFolderCandidate)) {
+            return false
+        }
         return seasonPreview == nil || showRawFiles
     }
 
@@ -277,6 +286,10 @@ struct WebDAVBrowserView: View {
             // flight; if the request fails we fall back to the file grid rather
             // than leaving the user on a placeholder forever.
             seasonDetailPage
+        } else if !showRawFiles && (isMovieDetail || (directoryMetadata == nil && metadataLoading && isMovieFolderCandidate)) {
+            movieDetailPage
+        } else if isMultiMoviePage, !showRawFiles {
+            multiMovieDetailPage
         } else if let preview = seasonPreview, let seasonEntry = seasonPreviewEntry, !showRawFiles {
             singleSeasonPoster(preview: preview, seasonEntry: seasonEntry)
         } else {
@@ -397,6 +410,40 @@ struct WebDAVBrowserView: View {
         return true
     }
 
+    private var movieFiles: [RemoteEntry] {
+        entries.filter { !$0.isDirectory && $0.isPlayableVideo }.sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+    }
+
+    private var hasBlockingSubdirectories: Bool {
+        let auxiliary: Set<String> = ["subs", "subtitles", "字幕", "extras", "specials", "花絮", "bonus", "samples", "sample"]
+        return entries.contains { $0.isDirectory && !auxiliary.contains($0.name.lowercased()) }
+    }
+
+    /// Pre-metadata page kind so a single-film folder does not flash the file
+    /// grid and then swap into the hero once matching finishes.
+    private var isMovieFolderCandidate: Bool {
+        guard !movieFiles.isEmpty, !hasBlockingSubdirectories, !isSeasonDetail else { return false }
+        return movieFiles.allSatisfy {
+            VideoNaming.parse(fileName: $0.name, parentFolder: currentPath, bare: bareEpisodes).episode == nil
+        }
+    }
+
+    private var isMovieDetail: Bool {
+        guard !hasBlockingSubdirectories, let metadata = directoryMetadata, metadata.work.kind == .movie else { return false }
+        return MovieFolderGrouping.isSingleMovie(metadata, videos: movieFiles)
+    }
+
+    private var isMultiMoviePage: Bool {
+        guard !hasBlockingSubdirectories, let metadata = directoryMetadata, metadata.work.kind == .movie else { return false }
+        return !isMovieDetail && MovieFolderGrouping.distinctMovieCount(metadata, videos: movieFiles) > 1
+    }
+
+    private var selectedMovieEntry: RemoteEntry? {
+        movieFiles.first { $0.path == selectedMoviePath } ?? movieFiles.first
+    }
+
     private var episodeEntries: [RemoteEntry] {
         entries.filter { $0.isPlayableVideo }.sorted {
             let a = VideoNaming.parse(fileName: $0.name, parentFolder: currentPath, bare: bareEpisodes)
@@ -413,6 +460,10 @@ struct WebDAVBrowserView: View {
     /// Same geometry as the loaded page, so the hero and the episode strip do
     /// not shove the page around when the metadata arrives.
     private var seasonDetailSkeleton: some View {
+        workDetailSkeleton(title: "剧集", items: episodeEntries)
+    }
+
+    private func workDetailSkeleton(title: String, items: [RemoteEntry]) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
                 HStack(alignment: .bottom, spacing: 30) {
@@ -428,16 +479,18 @@ struct WebDAVBrowserView: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, Metrics.pageInset)
-                SectionHeader(title: "剧集").padding(.horizontal, Metrics.pageInset)
-                MediaRail {
-                    ForEach(episodeEntries) { _ in
-                        VStack(alignment: .leading, spacing: 8) {
-                            RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
-                                .fill(Theme.elevated)
-                                .frame(width: 216, height: 121.5)
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(Theme.elevated)
-                                .frame(width: 140, height: 12)
+                if !items.isEmpty {
+                    SectionHeader(title: title).padding(.horizontal, Metrics.pageInset)
+                    MediaRail {
+                        ForEach(items) { _ in
+                            VStack(alignment: .leading, spacing: 8) {
+                                RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
+                                    .fill(Theme.elevated)
+                                    .frame(width: 216, height: 121.5)
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(Theme.elevated)
+                                    .frame(width: 140, height: 12)
+                            }
                         }
                     }
                 }
@@ -487,6 +540,22 @@ struct WebDAVBrowserView: View {
         }
     }
 
+    @ViewBuilder
+    private func metadataFailureNotice(_ metadata: DirectoryMetadata) -> some View {
+        if metadata.matchState == "networkFailure" {
+            // Same wording as the grid header, plus a way out: a
+            // momentary offline result is gone after one more attempt.
+            HStack(spacing: 8) {
+                Label(metadata.matchNote ?? "网络不可用，显示本地资料", systemImage: "wifi.exclamationmark")
+                    .foregroundStyle(Theme.warning)
+                Button("重试") { Task { await retryMetadata() } }
+                    .buttonStyle(.link)
+                    .disabled(metadataLoading)
+            }
+            .font(.callout)
+        }
+    }
+
     private func seasonHero(_ metadata: DirectoryMetadata) -> some View {
         HStack(alignment: .bottom, spacing: 30) {
             poster(url: metadata.work.posterURL, width: 210)
@@ -501,18 +570,7 @@ struct WebDAVBrowserView: View {
                     MetaLine(parts: [seasonLabel, metadata.work.year.map(String.init) ?? ""])
                 }
                 RatingChips(ratings: metadata.work.allRatings)
-                if metadata.matchState == "networkFailure" {
-                    // Same wording as the grid header, plus a way out: a
-                    // momentary offline result is gone after one more attempt.
-                    HStack(spacing: 8) {
-                        Label(metadata.matchNote ?? "网络不可用，显示本地资料", systemImage: "wifi.exclamationmark")
-                            .foregroundStyle(Theme.warning)
-                        Button("重试") { Task { await retryMetadata() } }
-                            .buttonStyle(.link)
-                            .disabled(metadataLoading)
-                    }
-                    .font(.callout)
-                }
+                metadataFailureNotice(metadata)
                 if let entry = selectedEpisodeEntry {
                     HStack(spacing: 12) {
                         Button {
@@ -635,6 +693,351 @@ struct WebDAVBrowserView: View {
         model.setWebDAVEpisodeSelection(entry.path, for: source)
     }
 
+    // MARK: - Movie detail
+
+    private var movieDetailPage: some View {
+        Group {
+            if let metadata = directoryMetadata {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 30) {
+                        movieHero(metadata)
+                            .padding(.horizontal, Metrics.pageInset)
+
+                        if movieFiles.count > 1 {
+                            VStack(alignment: .leading, spacing: 12) {
+                                SectionHeader(title: "版本", detail: "\(movieFiles.count) 个版本") {
+                                    Button("查看文件") { showRawFiles = true }
+                                        .buttonStyle(.link)
+                                }
+                                .padding(.horizontal, Metrics.pageInset)
+                                MediaRail {
+                                    ForEach(movieFiles) { entry in
+                                        EpisodeStripCard(
+                                            source: source,
+                                            entry: entry,
+                                            title: movieVersionTitle(entry),
+                                            isSelected: entry.path == selectedMovieEntry?.path,
+                                            localPicture: localEpisodePicture(for: entry),
+                                            still: metadata.work.backdropURL.flatMap(URL.init(string:)),
+                                            poster: metadata.work.posterURL.flatMap(URL.init(string:)),
+                                            episodeNumber: nil,
+                                            subtitle: entry.name,
+                                            capturesFrame: false
+                                        ) {
+                                            selectedMoviePath = entry.path
+                                            model.setWebDAVEpisodeSelection(entry.path, for: source)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if let selected = selectedMovieEntry {
+                            selectedMovieSection(selected, metadata: metadata)
+                                .padding(.horizontal, Metrics.pageInset)
+                        }
+
+                        if let people = metadata.work.people, !people.isEmpty {
+                            moviePeopleSection(people)
+                        }
+                    }
+                    .padding(.top, 20)
+                    .padding(.bottom, 32)
+                }
+            } else {
+                workDetailSkeleton(title: "资料", items: [])
+            }
+        }
+        .onAppear {
+            autoSelectMovieVersionIfRequested()
+            writeDebugMovie()
+        }
+        .onChange(of: selectedMoviePath) { _, _ in writeDebugMovie() }
+    }
+
+    private var multiMovieDetailPage: some View {
+        ScrollView {
+            if let metadata = directoryMetadata {
+                let entries = multiMovieEntries(metadata)
+                VStack(alignment: .leading, spacing: 20) {
+                    metadataFailureNotice(metadata)
+                    SectionHeader(title: "影片", detail: "\(entries.count) 部影片") {
+                        Button("查看文件") { showRawFiles = true }
+                            .buttonStyle(.link)
+                    }
+                    multiMovieInfoSection(metadata)
+                    if metadata.matchState != "networkFailure" {
+                        HStack(spacing: 8) {
+                            Text(metadata.matchNote ?? metadata.sourceLabel)
+                            .foregroundStyle(Theme.secondary)
+                            Button("重新匹配") { openMatchEditor() }
+                                .buttonStyle(.link)
+                                .disabled(metadataLoading)
+                        }
+                        .font(.callout)
+                    }
+                }
+                .padding(.horizontal, Metrics.pageInset)
+                .padding(.top, 20)
+                .padding(.bottom, 32)
+            }
+        }
+        .onAppear { writeDebugMovie() }
+    }
+
+    private func movieHero(_ metadata: DirectoryMetadata) -> some View {
+        let work = metadata.work
+        return HStack(alignment: .bottom, spacing: 30) {
+            poster(url: work.posterURL, width: 210, systemImage: "film")
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(work.title)
+                        .font(.system(size: 34, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(3)
+                        .minimumScaleFactor(0.7)
+                        .textSelection(.enabled)
+                    MetaLine(parts: movieMetaParts(work))
+                }
+                RatingChips(ratings: work.allRatings)
+                if let genres = work.genres, !genres.isEmpty {
+                    Text(genres.joined(separator: " · "))
+                        .font(.callout)
+                        .foregroundStyle(Theme.secondary)
+                }
+                metadataFailureNotice(metadata)
+                if metadata.matchState != "networkFailure",
+                   let note = metadata.matchNote, !note.isEmpty, metadata.matchState != "matched" {
+                    Text(note)
+                        .font(.callout)
+                        .foregroundStyle(Theme.secondary)
+                }
+                if let entry = selectedMovieEntry {
+                    HStack(spacing: 12) {
+                        Button {
+                            Task { await play(entry) }
+                        } label: {
+                            Label("播放", systemImage: "play.fill")
+                                .font(.headline)
+                                .lineLimit(1)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 2)
+                        }
+                        .primaryActionStyle()
+                        .controlSize(.large)
+                        .disabled(foldersBlocked)
+                        if opening == entry.path {
+                            ProgressView().controlSize(.small)
+                        }
+                        Text(movieVersionTitle(entry))
+                            .font(.callout)
+                            .foregroundStyle(Theme.secondary)
+                            .lineLimit(1)
+                        Button("查看文件") { showRawFiles = true }
+                            .buttonStyle(.link)
+                    }
+                }
+                if let overview = work.overview, !overview.isEmpty {
+                    ExpandableOverview(
+                        text: overview,
+                        collapsedLines: 4,
+                        fontSize: 13,
+                        lineSpacing: 3,
+                        resetID: currentPath + work.title + MetadataLanguage.current().identifier,
+                        onToggle: {
+                            debugMovieOverviewExpanded = $0
+                            writeDebugMovie()
+                        },
+                        autoExpandRank: 1
+                    )
+                    OverviewLanguageHint(overviewLanguage: work.overviewLanguage)
+                }
+            }
+            .frame(maxWidth: 680, alignment: .leading)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func selectedMovieSection(_ selected: RemoteEntry, metadata: DirectoryMetadata) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if movieFiles.count > 1 {
+                Text(movieVersionTitle(selected))
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Theme.text)
+                    .textSelection(.enabled)
+            }
+            MetaLine(parts: [
+                metadata.work.releaseDate.map { "上映 \($0)" } ?? "",
+                metadata.sourceLabel,
+            ])
+            Label(
+                [selected.name, technicalLine(for: selected)].filter { !$0.isEmpty }.joined(separator: "  ·  "),
+                systemImage: "doc"
+            )
+            .font(.callout)
+            .foregroundStyle(Theme.secondary)
+            .textSelection(.enabled)
+            .padding(.top, 4)
+        }
+        .frame(maxWidth: 820, alignment: .leading)
+    }
+
+    private func moviePeopleSection(_ people: [DirectoryPerson]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "演职员")
+                .padding(.horizontal, Metrics.pageInset)
+            MediaRail {
+                ForEach(people) { person in
+                    VStack(spacing: 8) {
+                        Color.clear
+                            .frame(width: 88, height: 88)
+                            .overlay {
+                                if let url = person.profileURL.flatMap(URL.init(string:)) {
+                                    RemoteImage(url: url, maxPixelSize: 256) { moviePersonPlaceholder }
+                                } else {
+                                    moviePersonPlaceholder
+                                }
+                            }
+                            .clipShape(Circle())
+                            .overlay(Circle().strokeBorder(Theme.stroke, lineWidth: 1))
+                        VStack(spacing: 2) {
+                            Text(person.name)
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(Theme.text)
+                            Text(moviePersonRoleLabel(person))
+                                .font(.callout)
+                                .foregroundStyle(Theme.secondary)
+                        }
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                    }
+                    .frame(width: 104)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+
+    private var moviePersonPlaceholder: some View {
+        ZStack {
+            Theme.elevated
+            Image(systemName: "person.fill")
+                .font(.system(size: 32))
+                .foregroundStyle(Theme.secondary)
+        }
+    }
+
+    private func moviePersonRoleLabel(_ person: DirectoryPerson) -> String {
+        if person.role == "导演" || person.role == "演员" { return person.role }
+        return "演员 · \(person.role)"
+    }
+
+    private func multiMovieEntries(_ metadata: DirectoryMetadata) -> [RemoteEntry] {
+        guard let works = metadata.movieWorks, !works.isEmpty else { return movieFiles }
+        return movieFiles.filter { works[$0.path] != nil }
+    }
+
+    private func multiMovieInfoSection(_ metadata: DirectoryMetadata) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(multiMovieEntries(metadata)) { entry in
+                let work = metadata.work(for: entry.path)
+                HStack(alignment: .top, spacing: 18) {
+                    ArtworkBox(aspect: 2 / 3, cornerRadius: 10) {
+                        RemoteImage(url: work.posterURL.flatMap(URL.init(string:)), maxPixelSize: 512) {
+                            ArtworkPlaceholder(systemImage: "film")
+                        }
+                    }
+                    .frame(width: 120)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(work.title)
+                            .font(.title3.weight(.bold))
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(2)
+                        MetaLine(parts: [work.year.map(String.init) ?? "", "电影"])
+                        RatingChips(ratings: work.allRatings)
+                        if let overview = work.overview, !overview.isEmpty {
+                            ExpandableOverview(text: overview, collapsedLines: 3, fontSize: 12.5)
+                            OverviewLanguageHint(overviewLanguage: work.overviewLanguage)
+                        }
+                        HStack(spacing: 12) {
+                            Button("播放") { Task { await play(entry) } }
+                                .primaryActionStyle()
+                                .accessibilityLabel("播放 \(work.title)")
+                            if opening == entry.path {
+                                ProgressView().controlSize(.small)
+                            }
+                            Text(technicalLine(for: entry))
+                                .font(.callout)
+                                .foregroundStyle(Theme.secondary)
+                        }
+                        .disabled(foldersBlocked)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(14)
+                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .artworkEdge(cornerRadius: 14)
+            }
+        }
+    }
+
+    private func movieMetaParts(_ work: DirectoryWorkMetadata) -> [String] {
+        var parts = [work.year.map(String.init) ?? "", "电影"]
+        if let runtime = work.runtimeMinutes, runtime > 0 { parts.append("\(runtime) 分钟") }
+        return parts
+    }
+
+    private func movieVersionTitle(_ entry: RemoteEntry) -> String {
+        let title = MovieFolderGrouping.versionTitle(for: entry)
+        let duplicates = movieFiles.filter { MovieFolderGrouping.versionTitle(for: $0) == title }.count
+        return duplicates > 1 ? entry.name : title
+    }
+
+    private func autoSelectMovieVersionIfRequested() {
+        guard !autoSelectedMovie,
+              let raw = ProcessInfo.processInfo.environment["OPENFUSE_SELECT_MOVIE_VERSION"],
+              let rank = Int(raw), rank >= 1, rank <= movieFiles.count else { return }
+        autoSelectedMovie = true
+        let entry = movieFiles[rank - 1]
+        selectedMoviePath = entry.path
+        model.setWebDAVEpisodeSelection(entry.path, for: source)
+    }
+
+    /// Acceptance hook (`OPENFUSE_DEBUG_MOVIE=1`): mirrors `writeDebugSeason`.
+    private func writeDebugMovie() {
+        guard ProcessInfo.processInfo.environment["OPENFUSE_DEBUG_MOVIE"] == "1",
+              let metadata = directoryMetadata, metadata.work.kind == .movie else { return }
+        let selected = selectedMovieEntry
+        let work = metadata.work
+        let payload: [String: Any] = [
+            "page": showRawFiles ? "raw" : (isMovieDetail ? "movie" : (isMultiMoviePage ? "movies" : "directory")),
+            "path": currentPath,
+            "workTitle": work.title,
+            "workYear": work.year as Any,
+            "workOverview": work.overview ?? "",
+            "workOverviewLength": (work.overview ?? "").count,
+            "workOverviewLanguage": work.overviewLanguage ?? "",
+            "workOverviewExpanded": debugMovieOverviewExpanded as Any,
+            "matchState": metadata.matchState ?? "",
+            "ratings": work.allRatings,
+            "genres": work.genres ?? [],
+            "runtimeMinutes": work.runtimeMinutes as Any,
+            "releaseDate": work.releaseDate ?? "",
+            "imdbID": work.imdbID ?? "",
+            "people": (work.people ?? []).map { ["name": $0.name, "role": $0.role] },
+            "versionCount": movieFiles.count,
+            "versionLabels": movieFiles.map(movieVersionTitle),
+            "selectedPath": selected?.path ?? "",
+            "selectedFile": selected?.name ?? "",
+            "selectedVersionTitle": selected.map(movieVersionTitle) ?? "",
+            "showRawFiles": showRawFiles,
+        ]
+        let dir = AppModel.shared.acceptanceDirectory()
+        if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: dir.appendingPathComponent("movie.json"), options: .atomic)
+        }
+    }
+
     private func singleSeasonPoster(preview: DirectoryMetadata, seasonEntry: RemoteEntry) -> some View {
         ScrollView {
             HStack(alignment: .bottom, spacing: 30) {
@@ -685,10 +1088,10 @@ struct WebDAVBrowserView: View {
         }
     }
 
-    private func poster(url: String?, width: CGFloat) -> some View {
+    private func poster(url: String?, width: CGFloat, systemImage: String = "tv") -> some View {
         ArtworkBox(aspect: 2 / 3, cornerRadius: 14) {
             RemoteImage(url: url.flatMap(URL.init(string:)), maxPixelSize: 1024) {
-                ArtworkPlaceholder(systemImage: "tv")
+                ArtworkPlaceholder(systemImage: systemImage)
             }
         }
         .frame(width: width)
@@ -771,14 +1174,23 @@ struct WebDAVBrowserView: View {
         guard ProcessInfo.processInfo.environment["OPENFUSE_BROWSER_PLAY_FIRST"] == "1" else { return }
         let delay = ProcessInfo.processInfo.environment["OPENFUSE_BROWSER_PLAY_AFTER"]
             .flatMap(Double.init) ?? 0.5
+        let movieSelectionRequested = ProcessInfo.processInfo.environment["OPENFUSE_SELECT_MOVIE_VERSION"] != nil
         for _ in 0..<120 {
-            if !isLoading, opening == nil,
-               let video = entries.first(where: { !$0.isDirectory && $0.isPlayableVideo }) {
+            let selectionReady = !movieSelectionRequested || (isMovieDetail && selectedMoviePath != nil)
+            let metadataReady = !isMovieFolderCandidate || !metadataLoading
+            if !isLoading, opening == nil, selectionReady, metadataReady,
+               entries.contains(where: { !$0.isDirectory && $0.isPlayableVideo }) {
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                // Re-read after the delay: metadata and version selection may
+                // have landed while this task was sleeping.
+                let video = (isMovieDetail && !showRawFiles)
+                    ? selectedMovieEntry
+                    : entries.first(where: { !$0.isDirectory && $0.isPlayableVideo })
+                if movieSelectionRequested && !(isMovieDetail && video?.path == selectedMoviePath) { continue }
                 if ProcessInfo.processInfo.environment["OPENFUSE_BROWSER_DROP_CREDENTIAL"] == "1" {
                     CredentialStore.delete(account: source.id)
                 }
-                if model.player == nil { await play(video) }
+                if model.player == nil, let video { await play(video) }
                 return
             }
             try? await Task.sleep(nanoseconds: 100_000_000)
@@ -954,6 +1366,8 @@ struct WebDAVBrowserView: View {
     private func leave(_ change: (inout RemotePathState) -> Bool) {
         var target = nav
         guard !isLoading, change(&target) else { return }
+        showRawFiles = false
+        showRawFilesAfterLoad = false
         folderLoad.supersede(with: target, kind: .leave)
     }
 
@@ -1006,6 +1420,7 @@ struct WebDAVBrowserView: View {
         let token = UUID()
         loadToken = token
         nav = request.target
+        model.setWebDAVPath(nav.stack, for: source)
         reloadAfterCancel = false
         if request.kind == .reload { restoreFocus() }
         if request.kind == .enter { showRawFiles = showRawFiles || showRawFilesAfterLoad }
@@ -1014,6 +1429,8 @@ struct WebDAVBrowserView: View {
             errorMessage = nil
             errorRecovery = .retry
             entries = listing
+            let savedMoviePath = model.webdavEpisodeSelection(for: source)
+            selectedMoviePath = listing.first { $0.path == savedMoviePath && $0.isPlayableVideo }?.path
             bareEpisodes = BareEpisodeNames(fileNames: listing.filter { !$0.isDirectory }.map(\.name), folder: path)
             writeDebugBrowser()
             if request.kind != .reload {
@@ -1031,6 +1448,8 @@ struct WebDAVBrowserView: View {
         directoryMetadata = nil
         seasonPreview = nil
         seasonPreviewEntry = nil
+        autoSelectedMovie = false
+        debugMovieOverviewExpanded = nil
         if hasVideos {
             metadataLoading = true
             Task {
@@ -1038,6 +1457,7 @@ struct WebDAVBrowserView: View {
                 guard loadToken == token else { return }
                 directoryMetadata = metadata
                 metadataLoading = false
+                writeDebugMovie()
                 if metadata?.matchState == "networkFailure" {
                     scheduleFailureRetry(token: token)
                 }
@@ -1095,6 +1515,7 @@ struct WebDAVBrowserView: View {
         directoryMetadata = metadata
         metadataLoading = false
         writeDebugMetadata(metadata)
+        writeDebugMovie()
     }
 
     /// Acceptance hook (`OPENFUSE_DEBUG_BROWSER=1`): layout, the sidecar toggle
@@ -1233,6 +1654,7 @@ struct WebDAVBrowserView: View {
         guard loadToken == token else { return }
         directoryMetadata = metadata
         metadataLoading = false
+        writeDebugMovie()
     }
 }
 
@@ -1284,6 +1706,8 @@ private struct EpisodeStripCard: View {
     let still: URL?
     let poster: URL?
     let episodeNumber: Int?
+    var subtitle: String? = nil
+    var capturesFrame: Bool = true
     let onSelect: () -> Void
 
     @State private var frameURL: URL?
@@ -1309,16 +1733,24 @@ private struct EpisodeStripCard: View {
                         ProgressView().controlSize(.small)
                     }
                 }
-                Text(title)
-                    .font(.headline)
-                    .foregroundStyle(isSelected ? Theme.accent : Theme.text)
-                    .lineLimit(1)
-                    .padding(.horizontal, 2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(isSelected ? Theme.accent : Theme.text)
+                        .lineLimit(1)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.callout)
+                            .foregroundStyle(Theme.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.horizontal, 2)
             }
             .frame(width: 216, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .help(title)
+        .help(subtitle.map { "\(title)\n\($0)" } ?? title)
         .cardHover(name: entry.name)
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -1328,7 +1760,7 @@ private struct EpisodeStripCard: View {
     /// Only visible cards reach this (the strip is lazy), and only those
     /// without any picture of their own open the video.
     private func captureFrameIfNeeded() async {
-        guard localPicture == nil, still == nil, frameURL == nil, !frameFailed else { return }
+        guard capturesFrame, localPicture == nil, still == nil, frameURL == nil, !frameFailed else { return }
         isCapturing = true
         frameURL = await model.episodeThumbnail(for: entry, source: source)
         isCapturing = false
@@ -1662,6 +2094,7 @@ private struct DirectoryDetailPanel: View {
                                 RatingChips(ratings: metadata.work.allRatings)
                                 if let overview = metadata.work.overview, !overview.isEmpty {
                                     ExpandableOverview(text: overview, collapsedLines: 5, fontSize: 13, lineSpacing: 3)
+                                    OverviewLanguageHint(overviewLanguage: metadata.work.overviewLanguage)
                                 }
                             }
                         }

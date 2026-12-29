@@ -18,6 +18,12 @@ def ensure_images():
         "poster-inception.png": "0x1b3b4b",
         "still-got-1.png": "0x2f4f6f", "still-got-2.png": "0x405070",
         "still-got-10.png": "0x503060", "still-aot-13.png": "0x704020",
+        # Movie detail page acceptance: a second film for the mixed-folder
+        # check, and cast portraits for the credits block.
+        "poster-interstellar.png": "0x2a3140", "still-interstellar-1.png": "0x3a4450",
+        "person-nolan.png": "0x4a3b2a", "person-leo.png": "0x2f3a4a",
+        "person-jgl.png": "0x3a2f4a", "person-hardy.png": "0x3a4a2f",
+        "person-hathaway.png": "0x4a2f3a",
         # 0.9.9 image-loading acceptance (示例剧 · WebDAV NFO).
         "poster-sample.png": "0x3d6b4f", "still-sample-1.png": "0x6b4f3d",
         "still-sample-2.png": "0x4f3d6b",
@@ -70,10 +76,50 @@ DATA = {
     },
     "movie": {
         27205: {
-            "id": 27205, "title": "盗梦空间", "overview": "一名窃贼潜入他人梦境窃取秘密。",
-            "release_date": "2010-07-16", "poster_path": "/poster-inception.png",
+            "id": 27205, "title": "盗梦空间", "original_title": "Inception",
+            "overview": "多姆·柯布是一名技艺高超的窃贼，他与同伴潜入目标的梦境，窃取深藏其中的秘密。为了完成最后一次任务，柯布接受了一项几乎不可能的条件：不是窃取想法，而是把一个全新的念头植入目标的潜意识。为此他召集了老搭档亚瑟、伪装者伊姆斯、药剂师尤素福和新成员阿丽雅德妮，一层又一层地深入梦境。越往深处走，梦与现实的边界就越模糊，柯布心中关于妻子梅尔的记忆也不断浮现，威胁着整个行动。时间在每一层梦境中被成倍拉长，重力、天气与建筑都开始失控，团队必须在坠落同步之前回到现实。这是一场关于记忆、愧疚与救赎的冒险，也是一次对意识边界的极限探索。",
+            "release_date": "2010-07-16", "runtime": 148,
+            "genres": [{"id": 878, "name": "科幻"}, {"id": 28, "name": "动作"},
+                       {"id": 9648, "name": "悬疑"}, {"id": 12, "name": "冒险"}],
+            "poster_path": "/poster-inception.png",
             "backdrop_path": "/still-got-1.png", "vote_average": 8.4, "vote_count": 35000,
-            "external_ids": {"imdb_id": "tt1375666"}, "seasons": [],
+            "external_ids": {"imdb_id": "tt1375666"},
+            "credits": {
+                "cast": [
+                    {"name": "莱昂纳多·迪卡普里奥", "character": "Dom Cobb",
+                     "order": 0, "profile_path": "/person-leo.png"},
+                    {"name": "约瑟夫·高登-莱维特", "character": "Arthur",
+                     "order": 1, "profile_path": "/person-jgl.png"},
+                    {"name": "汤姆·哈迪", "character": "Eames",
+                     "order": 2, "profile_path": "/person-hardy.png"},
+                ],
+                "crew": [
+                    {"name": "克里斯托弗·诺兰", "job": "Director",
+                     "department": "Directing", "profile_path": "/person-nolan.png"},
+                ],
+            },
+            "seasons": [],
+        },
+        157336: {
+            "id": 157336, "title": "星际穿越", "original_title": "Interstellar",
+            "overview": "一支探险队穿越虫洞，为人类寻找新的家园。",
+            "release_date": "2014-11-05", "runtime": 169,
+            "genres": [{"id": 12, "name": "冒险"}, {"id": 18, "name": "剧情"},
+                       {"id": 878, "name": "科幻"}],
+            "poster_path": "/poster-interstellar.png",
+            "backdrop_path": "/still-interstellar-1.png", "vote_average": 8.6, "vote_count": 30000,
+            "external_ids": {"imdb_id": "tt0816692"},
+            "credits": {
+                "cast": [
+                    {"name": "马修·麦康纳", "character": "Cooper", "order": 0},
+                    {"name": "安妮·海瑟薇", "character": "Brand", "order": 1,
+                     "profile_path": "/person-hathaway.png"},
+                ],
+                "crew": [
+                    {"name": "克里斯托弗·诺兰", "job": "Director", "department": "Directing"},
+                ],
+            },
+            "seasons": [],
         },
     },
     "seasons": {
@@ -102,6 +148,10 @@ DATA = {
         "tt1375666": {"Title": "Inception", "imdbRating": "8.8", "Metascore": "74",
                       "Ratings": [{"Source": "Internet Movie Database", "Value": "8.8/10"},
                                   {"Source": "Rotten Tomatoes", "Value": "87%"},
+                                  {"Source": "Metacritic", "Value": "74/100"}]},
+        "tt0816692": {"Title": "Interstellar", "imdbRating": "8.7", "Metascore": "74",
+                      "Ratings": [{"Source": "Internet Movie Database", "Value": "8.7/10"},
+                                  {"Source": "Rotten Tomatoes", "Value": "73%"},
                                   {"Source": "Metacritic", "Value": "74/100"}]},
     },
 }
@@ -152,7 +202,8 @@ class Handler(BaseHTTPRequestHandler):
             q = (query.get("query") or [""])[0].lower()
             results = []
             for ident, movie in DATA["movie"].items():
-                if q in movie["title"].lower() or "inception" in q:
+                names = [movie["title"], movie.get("original_title", "")]
+                if any(q in name.lower() for name in names if name):
                     results.append({"id": ident, "title": movie["title"],
                                     "release_date": movie["release_date"],
                                     "overview": movie["overview"], "poster_path": movie["poster_path"]})
@@ -168,6 +219,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(payload)
             else:
                 self.send_json({"episodes": []})
+            return
+        # Standard TMDB shape: details with append_to_response=credits puts the
+        # block on the detail object, but a separate credits request stays valid.
+        if len(parts) >= 3 and parts[-1] == "credits" and parts[-3] in ("tv", "movie"):
+            try:
+                ident = int(parts[-2])
+                payload = DATA[parts[-3]].get(ident, {}).get("credits")
+            except ValueError:
+                payload = None
+            self.send_json(payload or {"cast": [], "crew": []})
             return
         if len(parts) >= 2 and parts[-2] in ("tv", "movie"):
             try:
