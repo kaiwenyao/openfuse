@@ -1,5 +1,18 @@
 # OpenFuse macOS 交付验证
 
+## 0.12.3 海报回退与简介展开
+
+- 构建提交 `68ddf5b`，Apple Silicon，验证环境为 macOS 27.3.1。
+- `swift test` 350 项，0 失败，2 项实网用例按设计跳过；`run-season-overviews` 通过。
+- 在 **ZIP 解包后的发布包应用** 上运行 `Scripts/run-movie-detail.sh`（`OPENFUSE_MOVIE_DETAIL_APP` 指向解包应用、`OPENFUSE_SKIP_BUILD=1`）全绿：
+  - 像素级断言：展开前海报色块边界框 `[496,144,915,773]`，展开完整简介后仍为 `[496,144,915,773]`（263,732 像素一致），海报与上方控件零位移。
+  - Wikipedia 非自由海报路径（无 TMDB/OMDb key，fixture 模拟 MediaWiki 仅在 `pilicense=any` 时返回海报）：`matchState == "matched"`，`posterURL` 非空，海报图片写入 `ImageCache` 且截图实测渲染 259,829 个海报像素。
+  - 同片双版本选择与实际起播 2160p、多电影目录等原有断言继续通过。
+- **真实线上资料实测**：无 TMDB key 打开本地 WebDAV 的 `Suzume (2022)`，App 直连 zh.wikipedia 与 `upload.wikimedia.org` 返回官方海报 URL、`matchState == "matched"`，实窗截图确认官方海报正常显示。
+- ZIP 完整性、SHA-256、`codesign --verify --deep --strict`、无 Homebrew 依赖、离线安装到临时目录（`--no-launch --sign adhoc`）均通过。
+- 未验证：真实 OpenList 账号（海报与页面验证在本地 WebDAV 服务器上进行，公开海报链路使用真实线上 zh.wikipedia / Wikimedia）。
+- SHA-256 为 `a69bdd72a8084457dd1f93bcbae0cb56031cb44ada75203a53ce4c551969cc75`。
+
 ## 0.12.2 电影信息页
 
 - 构建提交 `2bb8e8c`，Apple Silicon，验证环境为 macOS 27.3.1。
