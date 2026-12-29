@@ -116,14 +116,26 @@ public actor PublicMetadataService: PublicMetadataProviding {
         }
     }
 
-    public init(language: MetadataLanguage = .current()) {
+    public convenience init(language: MetadataLanguage = .current()) {
+        self.init(
+            language: language,
+            session: nil,
+            baseURL: ProcessInfo.processInfo.environment["OPENFUSE_PUBLIC_METADATA_BASE_URL"].flatMap(URL.init(string:))
+        )
+    }
+
+    init(language: MetadataLanguage, session: URLSession?, baseURL: URL?) {
         self.language = language
-        self.baseURL = ProcessInfo.processInfo.environment["OPENFUSE_PUBLIC_METADATA_BASE_URL"].flatMap(URL.init(string:))
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 12
-        configuration.timeoutIntervalForResource = 20
-        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        self.session = URLSession(configuration: configuration)
+        self.baseURL = baseURL
+        if let session {
+            self.session = session
+        } else {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForRequest = 12
+            configuration.timeoutIntervalForResource = 20
+            configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+            self.session = URLSession(configuration: configuration)
+        }
     }
 
     // MARK: - Series
@@ -258,12 +270,20 @@ public actor PublicMetadataService: PublicMetadataProviding {
         if let verifiedYear = verified.year, summary.year == nil {
             summary.year = verifiedYear
         }
+        var posterURL = summary.thumbnail
+        // Wikipedia articles without a poster image can still have a Bangumi
+        // cover (common for anime films). Only asked when Wikipedia has none.
+        if posterURL == nil,
+           let bangumi = await bangumiSubject(candidates: titleCandidates),
+           let cover = bangumi.posterURL {
+            posterURL = cover.replacingOccurrences(of: "http://", with: "https://", options: .anchored)
+        }
         let work = DirectoryWorkMetadata(
             kind: .movie,
             title: language.localizedTitle(summary.title),
             year: summary.year ?? verified.year ?? year,
             overview: summary.extract,
-            posterURL: summary.thumbnail,
+            posterURL: posterURL,
             backdropURL: nil,
             tmdbRating: nil,
             tmdbVotes: nil,
@@ -469,6 +489,7 @@ public actor PublicMetadataService: PublicMetadataProviding {
         var name: String
         var nameCN: String?
         var summary: String?
+        var posterURL: String? = nil
     }
 
     struct BangumiEpisode {
@@ -497,11 +518,14 @@ public actor PublicMetadataService: PublicMetadataProviding {
                   let name = first["name"] as? String else {
                 continue
             }
+            let images = first["images"] as? [String: Any]
+            let poster = (images?["large"] as? String) ?? (images?["common"] as? String)
             return BangumiSubject(
                 id: id,
                 name: name,
                 nameCN: first["name_cn"] as? String,
-                summary: first["summary"] as? String
+                summary: first["summary"] as? String,
+                posterURL: poster
             )
         }
         return nil
@@ -668,6 +692,9 @@ public actor PublicMetadataService: PublicMetadataProviding {
             URLQueryItem(name: "explaintext", value: "1"),
             URLQueryItem(name: "redirects", value: "1"),
             URLQueryItem(name: "pithumbsize", value: "600"),
+            // Movie posters on Wikipedia are usually non-free fair-use images,
+            // which MediaWiki omits unless pilicense=any is requested.
+            URLQueryItem(name: "pilicense", value: "any"),
             URLQueryItem(name: "titles", value: title),
             URLQueryItem(name: "format", value: "json"),
         ]

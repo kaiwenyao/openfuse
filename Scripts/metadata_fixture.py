@@ -15,7 +15,7 @@ def ensure_images():
     os.makedirs(IMG_DIR, exist_ok=True)
     specs = {
         "poster-got.png": "0x23395d", "poster-aot.png": "0x5a2a1a",
-        "poster-inception.png": "0x1b3b4b",
+        "poster-inception.png": "0x1b3b4b", "poster-suzume.png": "0xc85a8a",
         "still-got-1.png": "0x2f4f6f", "still-got-2.png": "0x405070",
         "still-got-10.png": "0x503060", "still-aot-13.png": "0x704020",
         # Movie detail page acceptance: a second film for the mixed-folder
@@ -32,9 +32,10 @@ def ensure_images():
         path = os.path.join(IMG_DIR, name)
         if os.path.exists(path):
             continue
+        size = "320x480" if name == "poster-suzume.png" else "320x180"
         subprocess.run([
             "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
-            f"color=c={color}:s=320x180:d=1", "-frames:v", "1", path,
+            f"color=c={color}:s={size}:d=1", "-frames:v", "1", path,
         ], check=False)
 
 def episodes(show, season, items):
@@ -181,6 +182,31 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "image/png")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers(); self.wfile.write(data); return
+        # Public Wikipedia / Wikidata stand-in for the movie-poster fallback.
+        # PageImages on MediaWiki omits non-free movie posters unless the client
+        # asks for pilicense=any, so this fixture does the same.
+        if path == "/zh.wikipedia.org/w/api.php":
+            if (query.get("list") or [""])[0] == "search":
+                sr = (query.get("srsearch") or [""])[0]
+                hits = [{"title": "铃芽之旅"}] if any(k in sr for k in ("Suzume", "铃芽", "鈴芽")) else []
+                self.send_json({"query": {"search": hits}}); return
+            if "extracts" in (query.get("prop") or [""])[0] and (query.get("titles") or [""])[0] in ("铃芽之旅", "鈴芽之旅"):
+                page = {
+                    "pageid": 1, "title": "铃芽之旅",
+                    "extract": "《铃芽之旅》（日语：すずめの戸締まり）是由新海诚编剧兼执导的日本动画电影，于 2022 年 11 月 11 日在日本上映。讲述少女岩户铃芽追随关门师宗像草太，跨越日本各地关闭灾难之门的故事。",
+                    "pageprops": {"wikibase_item": "Q110126272"},
+                }
+                if (query.get("pilicense") or [""])[0] == "any":
+                    port = self.server.server_address[1]
+                    page["thumbnail"] = {"source": f"http://127.0.0.1:{port}/img/poster-suzume.png", "width": 320, "height": 480}
+                self.send_json({"batchcomplete": "", "query": {"pages": {"1": page}}}); return
+            self.send_json({"query": {"pages": {"-1": {"missing": True}}}}); return
+        if path == "/www.wikidata.org/wiki/Special:EntityData/Q110126272.json":
+            self.send_json({"entities": {"Q110126272": {"claims": {
+                "P31": [{"mainsnak": {"datavalue": {"value": {"id": "Q11424"}}}}],
+                "P577": [{"mainsnak": {"datavalue": {"value": {"time": "+2022-11-11T00:00:00Z"}}}}],
+            }}}})
+            return
         if path == "/omdb" or path.startswith("/omdb/"):
             key = (query.get("i") or [""])[0]
             if key in DATA["omdb"]:
