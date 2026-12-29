@@ -22,6 +22,21 @@ public struct DirectoryEpisodeMetadata: Codable, Hashable, Sendable {
     }
 }
 
+public struct DirectoryPerson: Codable, Hashable, Sendable, Identifiable {
+    public var name: String
+    /// Character name for cast, job title (e.g. "导演") for crew.
+    public var role: String
+    public var profileURL: String?
+
+    public var id: String { "\(name)|\(role)" }
+
+    public init(name: String, role: String, profileURL: String? = nil) {
+        self.name = name
+        self.role = role
+        self.profileURL = profileURL
+    }
+}
+
 public struct DirectoryWorkMetadata: Codable, Hashable, Sendable {
     public var kind: LibraryKind
     public var title: String
@@ -41,6 +56,11 @@ public struct DirectoryWorkMetadata: Codable, Hashable, Sendable {
     /// Languages actually used for this field after per-field fallback.
     public var titleLanguage: String?
     public var overviewLanguage: String?
+    public var releaseDate: String? = nil
+    /// Movie runtime in minutes (TMDB `runtime`).
+    public var runtimeMinutes: Int? = nil
+    public var genres: [String]? = nil
+    public var people: [DirectoryPerson]? = nil
 
     public var tmdbLabel: String? {
         guard let tmdbRating else { return nil }
@@ -408,7 +428,11 @@ public actor RemoteMetadataService {
                         seasonNumbers: [],
                         ratingLabels: [],
                         titleLanguage: language.identifier,
-                        overviewLanguage: language.identifier
+                        overviewLanguage: language.identifier,
+                        releaseDate: details.releaseDate,
+                        runtimeMinutes: details.runtimeMinutes,
+                        genres: details.genres,
+                        people: details.people
                     )
                     sourceLabel = "TMDB"
                 } else {

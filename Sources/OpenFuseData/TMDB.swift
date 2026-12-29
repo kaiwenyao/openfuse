@@ -210,11 +210,17 @@ public struct TMDBWorkDetails: Sendable {
     public var voteCount: Int?
     public var imdbID: String?
     public var seasons: [TMDBSeasonSummary]
+    public var releaseDate: String?
+    public var runtimeMinutes: Int?
+    public var genres: [String]
+    public var people: [DirectoryPerson]
 
     public init(
         id: Int, kind: LibraryKind, title: String, year: Int?, overview: String?,
         posterPath: String?, backdropPath: String?, rating: Double?, voteCount: Int?,
-        imdbID: String?, seasons: [TMDBSeasonSummary] = []
+        imdbID: String?, seasons: [TMDBSeasonSummary] = [],
+        releaseDate: String? = nil, runtimeMinutes: Int? = nil,
+        genres: [String] = [], people: [DirectoryPerson] = []
     ) {
         self.id = id
         self.kind = kind
@@ -227,6 +233,10 @@ public struct TMDBWorkDetails: Sendable {
         self.voteCount = voteCount
         self.imdbID = imdbID
         self.seasons = seasons
+        self.releaseDate = releaseDate
+        self.runtimeMinutes = runtimeMinutes
+        self.genres = genres
+        self.people = people
     }
 }
 
@@ -259,12 +269,16 @@ extension TMDBClient {
         components?.queryItems = [
             URLQueryItem(name: "api_key", value: apiKey),
             URLQueryItem(name: "language", value: language),
-            URLQueryItem(name: "append_to_response", value: "external_ids"),
+            URLQueryItem(name: "append_to_response", value: kind == .movie ? "external_ids,credits" : "external_ids"),
         ]
-        guard let url = components?.url,
-              let data = try? await data(from: url),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { return nil }
+        guard let url = components?.url, let data = try? await data(from: url) else { return nil }
+        guard let details = parseDetails(data: data, kind: kind, id: id) else { return nil }
+        detailsCache[key] = details
+        return details
+    }
+
+    nonisolated func parseDetails(data: Data, kind: LibraryKind, id: Int) -> TMDBWorkDetails? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         let title = (object["title"] as? String) ?? (object["name"] as? String) ?? ""
         let date = (object["release_date"] as? String) ?? (object["first_air_date"] as? String) ?? ""
         let seasons = (object["seasons"] as? [[String: Any]] ?? []).compactMap { season -> TMDBSeasonSummary? in
@@ -276,7 +290,25 @@ extension TMDBClient {
                 posterPath: season["poster_path"] as? String
             )
         }
-        let details = TMDBWorkDetails(
+        let genres = (object["genres"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }.filter { !$0.isEmpty }
+        let credits = object["credits"] as? [String: Any]
+        let directorCredits = (credits?["crew"] as? [[String: Any]] ?? [])
+            .filter { ($0["job"] as? String) == "Director" || ($0["job"] as? String) == "Co-Director" }
+        let castEntries = (credits?["cast"] as? [[String: Any]] ?? []).sorted { lhs, rhs in
+            (lhs["order"] as? Int ?? .max) < (rhs["order"] as? Int ?? .max)
+        }
+        let rawPeople: [DirectoryPerson] = directorCredits.prefix(3).compactMap { credit in
+            guard let name = credit["name"] as? String, !name.isEmpty else { return nil }
+            return DirectoryPerson(name: name, role: "导演", profileURL: profileURL(path: credit["profile_path"] as? String))
+        } + castEntries.prefix(20).compactMap { credit in
+            guard let name = credit["name"] as? String, !name.isEmpty else { return nil }
+            let character = (credit["character"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return DirectoryPerson(name: name, role: character.isEmpty ? "演员" : character, profileURL: profileURL(path: credit["profile_path"] as? String))
+        }
+        var seen = Set<String>()
+        let people = Array(rawPeople.filter { seen.insert($0.id).inserted }.prefix(20))
+        let runtime = (object["runtime"] as? NSNumber)?.intValue ?? 0
+        return TMDBWorkDetails(
             id: id,
             kind: kind,
             title: title,
@@ -287,10 +319,19 @@ extension TMDBClient {
             rating: (object["vote_average"] as? NSNumber)?.doubleValue,
             voteCount: object["vote_count"] as? Int,
             imdbID: (object["external_ids"] as? [String: Any])?["imdb_id"] as? String,
-            seasons: seasons
+            seasons: seasons,
+            releaseDate: date.isEmpty ? nil : date,
+            runtimeMinutes: runtime > 0 ? runtime : nil,
+            genres: genres,
+            people: people
         )
-        detailsCache[key] = details
-        return details
+    }
+
+    nonisolated private func profileURL(path: String?) -> String? {
+        guard let path, !path.isEmpty else { return nil }
+        if let url = URL(string: path), url.scheme != nil { return url.absoluteString }
+        let cleaned = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        return imageBaseURL.appendingPathComponent(cleaned).absoluteString
     }
 
     public func season(tvID: Int, season: Int) async -> [TMDBEpisodeDetails] {
