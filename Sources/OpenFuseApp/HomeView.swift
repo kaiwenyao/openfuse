@@ -45,6 +45,12 @@ struct OpenFuseApp: App {
                 }
                 .keyboardShortcut("o", modifiers: .command)
             }
+            CommandGroup(after: .appInfo) {
+                Button("检查更新…") {
+                    model.showSettings = true
+                    UpdateChecker.shared.check()
+                }
+            }
             CommandGroup(replacing: .appSettings) {
                 Button("设置…") { model.showSettings = true }
                     .keyboardShortcut(",")
@@ -217,6 +223,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         handleLaunchArguments()
         scheduleSyntheticKeys()
+        // Scripted acceptance runs quit on a timer and should not hit GitHub.
+        if !CommandLine.arguments.contains("--quit-after") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                UpdateChecker.shared.checkAutomatically()
+            }
+        }
         // Run after the window is up: see `performDeferredStartup()`.
         DispatchQueue.main.async {
             AppModel.shared.performDeferredStartup()

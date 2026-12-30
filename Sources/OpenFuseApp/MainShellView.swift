@@ -35,6 +35,7 @@ private enum SidebarItem: Hashable {
 struct MainShellView<Content: View>: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var updater = UpdateChecker.shared
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -159,6 +160,19 @@ struct MainShellView<Content: View>: View {
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
+                if let update = updater.availableUpdate {
+                    Button { model.showSettings = true } label: {
+                        Label("新版本 v\(update.latest)", systemImage: "arrow.down.circle.fill")
+                            .font(.callout.weight(.medium))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.accentColor)
+                    .help("发现新版本，点击查看升级方式")
+                }
                 MetadataPrefetchStatusView(controller: model.metadataPrefetch)
                 HStack {
                     AddSourceMenu {

@@ -1,3 +1,4 @@
+import AppKit
 import OpenFuseCore
 import SwiftUI
 
@@ -7,6 +8,9 @@ struct SettingsView: View {
     @AppStorage(AppTheme.storageKey) private var appearance = AppTheme.system.rawValue
     @AppStorage(MetadataLanguage.settingsKey) private var metadataLanguage = MetadataLanguage.systemIdentifier
     @AppStorage(MetadataPrefetchController.enabledKey) private var downloadsMetadata = true
+    @AppStorage(UpdateChecker.autoCheckEnabledKey) private var autoCheckUpdates = true
+    @ObservedObject private var updater = UpdateChecker.shared
+    @State private var copiedInstallCommand = false
     @State private var switchTarget: JellyfinSource?
     /// The 来源 section's credential sheets. Plex tokens and SMB passwords used
     /// to be write-once: expiring them meant removing the source (which also
@@ -91,7 +95,20 @@ struct SettingsView: View {
                     sourceRows
                 }
                 Section("关于") {
-                    LabeledContent("版本", value: appVersion)
+                    LabeledContent("版本") {
+                        HStack(spacing: 8) {
+                            Text(appVersion)
+                                .foregroundStyle(Theme.secondary)
+                                .monospacedDigit()
+                            Button(updater.isChecking ? "检查中…" : "检查更新") {
+                                updater.check()
+                            }
+                            .disabled(updater.isChecking)
+                        }
+                    }
+                    Toggle("自动检查更新", isOn: $autoCheckUpdates)
+                    caption("每天启动时自动向 GitHub 查询一次最新 Release，只比较版本号，不会自动下载或安装。")
+                    updateStatus
                     LabeledContent("播放引擎", value: "libmpv（随安装包附带）")
                     if let releases = URL(string: "https://github.com/kaiwenyao/openfuse/releases") {
                         Link("GitHub Releases", destination: releases)
@@ -201,6 +218,42 @@ private struct JellyfinUserSwitchSheet: View {
 // MARK: - 来源 rows
 
 private extension SettingsView {
+    @ViewBuilder
+    var updateStatus: some View {
+        switch updater.phase {
+        case .idle:
+            EmptyView()
+        case .checking:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                caption("正在从 GitHub 查询最新版本…")
+            }
+        case .upToDate(let latest):
+            Label("已是最新版本（GitHub 最新 v\(latest)）。", systemImage: "checkmark.circle.fill")
+                .font(.callout)
+                .foregroundStyle(.green)
+        case .updateAvailable(let latest, let pageURL):
+            VStack(alignment: .leading, spacing: 8) {
+                Text("发现新版本 v\(latest)（当前 v\(appVersion)）")
+                    .fontWeight(.medium)
+                HStack(spacing: 8) {
+                    Link("打开发布页", destination: pageURL)
+                    Button(copiedInstallCommand ? "已复制" : "复制安装命令") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(UpdateChecker.installCommand, forType: .string)
+                        copiedInstallCommand = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copiedInstallCommand = false }
+                    }
+                }
+                caption("在终端粘贴运行安装命令即可升级；升级会复用本地签名身份，钥匙串访问权限保持不变。")
+            }
+        case .failed(let message):
+            Text(message)
+                .font(.callout)
+                .foregroundStyle(Theme.danger)
+        }
+    }
+
     @ViewBuilder
     var sourceRows: some View {
         if model.sources.isEmpty && model.jellyfinSources.isEmpty
