@@ -1,0 +1,182 @@
+import XCTest
+
+final class MobilePlayerUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        app = XCUIApplication()
+        let env = ProcessInfo.processInfo.environment
+        app.launchEnvironment["OPENFUSE_AUTOPLAY"] = "1"
+        app.launchEnvironment["OPENFUSE_UI_TEST_WEBDAV_URL"] = env["WEBDAV_FIXTURE_URL"] ?? ""
+        app.launchEnvironment["OPENFUSE_UI_TEST_WEBDAV_USER"] = "test"
+        app.launchEnvironment["OPENFUSE_UI_TEST_WEBDAV_PASSWORD"] = "test"
+        app.launchEnvironment["OPENFUSE_UI_TEST_WEBDAV_NAME"] = "UI测试 WebDAV"
+    }
+
+    override func tearDown() {
+        XCUIDevice.shared.orientation = .portrait
+        super.tearDown()
+    }
+
+    private func shot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func openSeasonFolder() {
+        app.launch()
+        // Files tab is selected by the UI-test startup hook.
+        let sourceCell = app.staticTexts["UI测试 WebDAV"].firstMatch
+        XCTAssertTrue(sourceCell.waitForExistence(timeout: 20), "WebDAV test source not added on Files tab")
+        sourceCell.tap()
+
+        let rootFolder = app.staticTexts["深海剧集 (2025)"].firstMatch
+        XCTAssertTrue(rootFolder.waitForExistence(timeout: 15))
+        rootFolder.tap()
+        let seasonFolder = app.staticTexts["Season 01"].firstMatch
+        XCTAssertTrue(seasonFolder.waitForExistence(timeout: 15))
+        seasonFolder.tap()
+        XCTAssertTrue(app.buttons["webdav-hero-play"].waitForExistence(timeout: 25), "Season detail hero did not appear")
+    }
+
+    func testBrowserButtonsPreparationSubtitleFullscreenAndReturn() throws {
+        openSeasonFolder()
+
+        // 1. Hero action buttons must have identical, restrained heights.
+        let play = app.buttons["webdav-hero-play"]
+        let files = app.buttons["webdav-hero-files"]
+        XCTAssertLessThanOrEqual(abs(play.frame.height - files.frame.height), 2)
+        XCTAssertLessThanOrEqual(play.frame.height, 44)
+        XCTAssertLessThanOrEqual(files.frame.height, 44)
+        shot("01-browser-balanced-buttons")
+
+        // 2. Open the MP4 episode explicitly via raw files so we test the AVPlayer path.
+        app.buttons["webdav-hero-files"].tap()
+        let mp4Cell = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "S01E01.mp4")).firstMatch
+        XCTAssertTrue(mp4Cell.waitForExistence(timeout: 8))
+        mp4Cell.tap()
+        if app.staticTexts["正在准备播放…"].waitForExistence(timeout: 0.5) {
+            shot("02-play-immediate-preparation")
+        }
+
+        let close = app.buttons["player-close-button"]
+        XCTAssertTrue(close.waitForExistence(timeout: 30), "Player did not open after tapping Play")
+        sleep(1)
+        shot("03a-player-portrait-chrome")
+        sleep(2)
+        let subText = app.staticTexts["player-subtitle-text"]
+        XCTAssertTrue(subText.waitForExistence(timeout: 6), "AVPlayer sidecar subtitle text did not appear")
+        print("SUBTITLE_FRAME", subText.frame, "SCREEN", app.frame)
+        XCTAssertLessThan(subText.frame.maxY, app.frame.height * 0.76, "Subtitle rendered down in bottom black letterbox")
+        shot("03-player-portrait-subtitle-in-frame")
+
+        // 4. Subtitle selection sheet checkmarks.
+        let subtitleButton = app.buttons["player-subtitle-button"]
+        XCTAssertTrue(subtitleButton.waitForExistence(timeout: 5))
+        subtitleButton.tap()
+        XCTAssertTrue(app.buttons["track-option-none"].waitForExistence(timeout: 5))
+        shot("04-subtitle-checkmark-current")
+        app.buttons["track-option-none"].tap()
+        usleep(300_000)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'track-option-none' AND label CONTAINS '已选中'")).count == 1)
+        shot("05-subtitle-none-checked")
+        let otherRows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'track-option-' AND identifier != 'track-option-none'"))
+        if otherRows.count > 0 {
+            otherRows.element(boundBy: 0).tap()
+            usleep(300_000)
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'track-option-none' AND label CONTAINS '已选中'")).count == 0)
+        }
+        app.buttons["完成"].firstMatch.tap()
+        usleep(600_000)
+
+        // 5. Fullscreen button enters landscape fullscreen and player stays open.
+        XCUIDevice.shared.orientation = .portrait
+        let fullscreen = app.buttons["player-fullscreen-button"]
+        XCTAssertTrue(fullscreen.waitForExistence(timeout: 5))
+        fullscreen.tap()
+        usleep(1_200_000)
+        shot("06-player-landscape-fullscreen")
+        let landscapeValue = app.buttons.matching(NSPredicate(format: "identifier == 'player-fullscreen-button' AND value == 'landscape-fullscreen'")).firstMatch
+        XCTAssertTrue(landscapeValue.waitForExistence(timeout: 8), "Fullscreen state flag not set")
+        let hasLandscapeWindow = app.windows.allElementsBoundByIndex.contains { $0.frame.width > $0.frame.height }
+        XCTAssertTrue(hasLandscapeWindow, "Window did not actually become landscape on fullscreen button")
+        sleep(2)
+        XCTAssertTrue(app.buttons["player-close-button"].waitForExistence(timeout: 5), "Player closed during fullscreen rotation")
+        print("WINDOW_FRAMES", app.windows.allElementsBoundByIndex.map { $0.frame })
+
+        // Landscape subtitle sheet checkmarks still work.
+        app.buttons["player-subtitle-button"].tap()
+        XCTAssertTrue(app.buttons["track-option-none"].waitForExistence(timeout: 5))
+        shot("07-landscape-subtitle-sheet")
+        app.buttons["完成"].firstMatch.tap()
+        usleep(600_000)
+
+        // 6. Exit fullscreen back to normal and player stays alive.
+        let exitButton = app.buttons["player-fullscreen-button"]
+        exitButton.tap()
+        let normalValue = app.buttons.matching(NSPredicate(format: "identifier == 'player-fullscreen-button' AND value == 'normal'")).firstMatch
+        XCTAssertTrue(normalValue.waitForExistence(timeout: 8), "Exit fullscreen flag did not reset")
+
+        // 7. Physical rotation while playing does NOT dismiss player.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        XCTAssertTrue(app.buttons["player-close-button"].waitForExistence(timeout: 5), "Device rotation dismissed player")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(1)
+        XCTAssertTrue(app.buttons["player-close-button"].waitForExistence(timeout: 5))
+
+        // 8. Close returns to SAME Season 01 directory (raw files view preserved).
+        app.buttons["player-close-button"].tap()
+        XCTAssertTrue(app.navigationBars["Season 01"].waitForExistence(timeout: 8), "Close jumped away from Season 01")
+        XCTAssertTrue(app.buttons["返回影视视图"].waitForExistence(timeout: 5) || app.buttons["webdav-hero-files"].waitForExistence(timeout: 2))
+        shot("08-returned-to-same-directory")
+
+        // 9. Reopen MP4 twice and close cleanly.
+        for _ in 0..<2 {
+            let again = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "S01E01.mp4")).firstMatch
+            XCTAssertTrue(again.waitForExistence(timeout: 5))
+            again.tap()
+            XCTAssertTrue(app.buttons["player-close-button"].waitForExistence(timeout: 20))
+            sleep(1)
+                app.buttons["player-close-button"].tap()
+            XCTAssertTrue(app.navigationBars["Season 01"].waitForExistence(timeout: 8))
+            usleep(500_000)
+        }
+
+        // Open raw files view and open MKV twice.
+        let mkvCell = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "clip-b.mkv")).firstMatch
+        if !mkvCell.waitForExistence(timeout: 3) { app.buttons["webdav-hero-files"].tap() }
+        XCTAssertTrue(mkvCell.waitForExistence(timeout: 8), "MKV entry not visible in raw file view")
+        for iteration in 0..<3 {
+            mkvCell.tap()
+            let mpvClose = app.buttons["player-close-button"]
+            XCTAssertTrue(mpvClose.waitForExistence(timeout: 25), "MKV player failed to open on iteration")
+            sleep(2)
+            sleep(1)
+                if iteration == 0 {
+                shot("09-mpv-player-chrome")
+                let fsBtn = app.buttons["player-fullscreen-button"]
+                                fsBtn.tap()
+                usleep(2_500_000)
+                XCTAssertTrue(app.windows.allElementsBoundByIndex.contains { $0.frame.width > $0.frame.height } || app.buttons["player-fullscreen-button"].frame.maxY < 220, "MPV fullscreen did not go landscape")
+                shot("10-mpv-landscape-fullscreen")
+                let exitFs = app.buttons["player-fullscreen-button"]
+                                exitFs.tap()
+                usleep(1_500_000)
+            }
+            mpvClose.tap()
+            usleep(800_000)
+            XCTAssertEqual(app.state, .runningForeground, "App crashed or backgrounded after closing MKV player")
+            if !mkvCell.exists {
+                // If raw view toggled unexpectedly, fail explicitly.
+                XCTFail("Did not stay in raw directory view after closing MKV player")
+            }
+        }
+    }
+
+}

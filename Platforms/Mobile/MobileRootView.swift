@@ -38,6 +38,7 @@ struct MobileRootView: View {
     @State private var showSources = false
     @State private var autoplayItem: MobilePlaybackItem?
     @State private var demoDetailGroup: LibraryGroup?
+    @State private var verifyBrowserSource: WebDAVSource?
 
     private var videoTypes: [UTType] {
         [.movie, .video, UTType(filenameExtension: "mkv"), UTType(filenameExtension: "ts")].compactMap { $0 }
@@ -45,7 +46,10 @@ struct MobileRootView: View {
 
     var body: some View {
         Group {
-            if horizontalSizeClass == .regular {
+            // Never swap iPhone's shell on rotation/fullscreen cover: on iPhone Max
+            // landscape horizontalSizeClass becomes regular, which used to throw away
+            // the entire TabView/NavigationStack and dump users back at the root page.
+            if UIDevice.current.userInterfaceIdiom == .pad, horizontalSizeClass == .regular {
                 splitView
             } else {
                 compactView
@@ -73,9 +77,12 @@ struct MobileRootView: View {
             selectedTab = .files
         }
         .task { await startup() }
-        .fullScreenCover(item: $autoplayItem) { item in
-            MobilePlayerView(item: item)
-                .environmentObject(model)
+        .mobilePlayerCover($autoplayItem)
+        .fullScreenCover(item: $verifyBrowserSource) { source in
+            NavigationStack {
+                MobileWebDAVBrowserView(source: source, initialPath: ProcessInfo.processInfo.environment["OPENFUSE_DEVICE_VERIFY_PATH"] ?? "")
+                    .environmentObject(model)
+            }
         }
         .fullScreenCover(item: $demoDetailGroup) { group in
             NavigationStack {
@@ -88,6 +95,34 @@ struct MobileRootView: View {
     private func startup() async {
         MPVProbe.runIfRequested()
         let env = ProcessInfo.processInfo.environment
+        if env["OPENFUSE_DEVICE_VERIFY"] == "1",
+           let urlText = env["OPENFUSE_TEST_WEBDAV_URL"],
+           let user = env["OPENFUSE_TEST_WEBDAV_USER"],
+           let pw = env["OPENFUSE_TEST_WEBDAV_PASSWORD"],
+           let source = await model.addWebDAV(name: "OpenList", urlText: urlText, username: user, password: pw) {
+            selectedTab = .files
+            let step = env["OPENFUSE_DEVICE_VERIFY_STEP"] ?? "browser"
+            if step == "player" {
+                let path = env["OPENFUSE_DEVICE_VERIFY_FILE"] ?? ""
+                let parent = (path as NSString).deletingLastPathComponent
+                let listing = (try? await model.loadWebDAVDirectory(source: source, path: parent)) ?? []
+                if let entry = listing.first(where: { $0.path == path }) {
+                    autoplayItem = await model.remotePlaybackItem(source: source, entry: entry, siblings: listing)
+                    if env["OPENFUSE_DEVICE_VERIFY_AUTO_FULLSCREEN"] == "1" {
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                        MobilePlayerOrientation.shared.setLandscapeFullscreen(true)
+                    }
+                }
+            } else {
+                verifyBrowserSource = source
+            }
+            return
+        }
+        if let rawURL = env["OPENFUSE_UI_TEST_WEBDAV_URL"], let user = env["OPENFUSE_UI_TEST_WEBDAV_USER"], let pw = env["OPENFUSE_UI_TEST_WEBDAV_PASSWORD"] {
+            _ = await model.addWebDAV(name: env["OPENFUSE_UI_TEST_WEBDAV_NAME"] ?? "UI测试 WebDAV", urlText: rawURL, username: user, password: pw)
+            selectedTab = .files
+            return
+        }
         await model.importWebDAVCredentialIfRequested()
         if env["OPENFUSE_SCREENSHOT_DEMO"] == "1" {
             model.seedScreenshotDemoIfNeeded()
@@ -366,9 +401,7 @@ struct MobileHomePage: View {
             let resolved = model.group(for: work) ?? LibraryGroup(id: work.id, key: work.mergeKey, primary: work, works: [work])
             MobileGroupDetailView(group: resolved).environmentObject(model)
         }
-        .fullScreenCover(item: $playItem) { item in
-            MobilePlayerView(item: item).environmentObject(model)
-        }
+        .mobilePlayerCover($playItem)
     }
 
     private var emptyState: some View {
@@ -539,6 +572,8 @@ struct MobileLibraryPage: View {
     @State private var editingGroup: LibraryGroup?
     @State private var mergingGroup: LibraryGroup?
     @State private var playItem: MobilePlaybackItem?
+    @State private var preparingContinueTitle: String?
+    @State private var preparingContinueToken = UUID()
 
     private var visible: [LibraryGroup] {
         var items = model.groups
@@ -659,14 +694,17 @@ struct MobileLibraryPage: View {
                 }
             }
         }
-        .fullScreenCover(item: $playItem) { item in
-            MobilePlayerView(item: item).environmentObject(model)
-        }
+        .mobilePlayerCover($playItem)
         .sheet(item: $editingGroup) { group in
             MobileEditWorkSheet(group: group).environmentObject(model)
         }
         .sheet(item: $mergingGroup) { group in
             MobileMergeGroupSheet(group: group).environmentObject(model)
+        }
+        .overlay {
+            if let title = preparingContinueTitle {
+                MobilePreparingPlaybackOverlay(fileName: title, onCancel: { preparingContinueTitle = nil }).zIndex(50)
+            }
         }
         .overlay(alignment: .bottom) {
             if let status = model.status, model.isWorking {
@@ -730,7 +768,15 @@ struct MobileLibraryPage: View {
     @ViewBuilder
     private func groupActions(_ group: LibraryGroup) -> some View {
         Button("继续播放") {
-            Task { @MainActor in playItem = await model.continuePlaybackItem(for: group) }
+            let token = UUID()
+            preparingContinueToken = token
+            preparingContinueTitle = group.primary.title
+            Task { @MainActor in
+                let item = await model.continuePlaybackItem(for: group)
+                guard preparingContinueToken == token else { return }
+                preparingContinueTitle = nil
+                playItem = item
+            }
         }
         Button("编辑资料…") { editingGroup = group }
         Button("合并到其他作品…") { mergingGroup = group }
@@ -873,6 +919,11 @@ struct MobileGroupDetailView: View {
             }
             .padding(20)
         }
+        .overlay {
+            if isPreparingPlay {
+                MobilePreparingPlaybackOverlay(fileName: work.title, onCancel: nil).zIndex(50)
+            }
+        }
         .background(MobileTheme.background)
         .navigationTitle(work.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -895,9 +946,7 @@ struct MobileGroupDetailView: View {
         }
         .sheet(isPresented: $showEdit) { MobileEditWorkSheet(group: currentGroup).environmentObject(model) }
         .sheet(isPresented: $showMerge) { MobileMergeGroupSheet(group: currentGroup).environmentObject(model) }
-        .fullScreenCover(item: $playItem) { item in
-            MobilePlayerView(item: item).environmentObject(model)
-        }
+        .mobilePlayerCover($playItem)
     }
 
     private var hero: some View {

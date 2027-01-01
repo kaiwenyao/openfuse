@@ -32,8 +32,8 @@ targets:
         PRODUCT_NAME: OpenFuse
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Platforms/Mobile/Info.plist
-        MARKETING_VERSION: "0.13.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.13.1"
+        CURRENT_PROJECT_VERSION: "2"
         INFOPLIST_KEY_CFBundleDisplayName: OpenFuse
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
@@ -84,6 +84,19 @@ targets:
         INFOPLIST_FILE: Platforms/Vision/Info.plist
         SWIFT_VERSION: "5.0"
         CODE_SIGNING_ALLOWED: NO
+  OpenFuseMobileUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Platforms/MobileUITests
+    dependencies:
+      - target: OpenFuseMobile
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.openfuse.mobile.uitests
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: NO
 schemes:
   OpenFuseTV:
     build:
@@ -97,5 +110,8 @@ schemes:
     build:
       targets:
         OpenFuseMobile: all
+    test:
+      targets:
+        - name: OpenFuseMobileUITests
     run:
       config: Debug

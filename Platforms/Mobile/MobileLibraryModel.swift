@@ -521,38 +521,50 @@ final class MobileLibraryModel: ObservableObject {
         }
         guard let url else { return nil }
 
-        var sidecars: [SubtitleTrack] = []
         let cache = supportDirectory.appendingPathComponent("SubtitleCache", isDirectory: true)
         try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-        for stream in media.mediaStreams ?? [] where stream.type == "Subtitle" && stream.isExternal == true {
-            let codec = (stream.codec ?? "ass").lowercased()
-            let delivery = stream.deliveryURL
-                ?? "/Videos/\(itemID)/\(media.id)/Subtitles/\(stream.index)/Stream.\(codec)"
-            guard var components = URLComponents(
-                url: URL(string: delivery, relativeTo: source.normalizedBaseURL)?.absoluteURL ?? source.normalizedBaseURL,
-                resolvingAgainstBaseURL: false
-            ) else { continue }
-            var query = components.queryItems ?? []
-            query.append(URLQueryItem(name: "api_key", value: token))
-            components.queryItems = query
-            guard let remote = components.url else { continue }
-            var request = URLRequest(url: remote)
-            request.setValue(token, forHTTPHeaderField: "X-Emby-Token")
-            request.setValue("MediaBrowser Token=\"\(token)\"", forHTTPHeaderField: "Authorization")
-            guard let (data, _) = try? await URLSession.shared.data(for: request), !data.isEmpty else { continue }
-            let suffix = codec.isEmpty ? "srt" : codec
-            let target = cache.appendingPathComponent(LibraryID.hash("\(itemID)|subtitle|\(stream.index)") + "." + suffix)
-            try? data.write(to: target, options: .atomic)
-            sidecars.append(SubtitleTrack(
-                id: "jellyfin-ext:\(itemID):\(stream.index)",
-                displayName: SubtitleLabel.make(
-                    language: LanguageTag.normalizeISO(stream.language),
-                    format: SubtitleFormat(fileExtension: suffix), forced: stream.isForced ?? false, includeFormat: true
-                ),
-                language: LanguageTag.normalizeISO(stream.language),
-                format: SubtitleFormat(fileExtension: suffix), source: .downloaded, url: target
-            ))
+        let externalStreams = (media.mediaStreams ?? []).enumerated().filter { $0.element.type == "Subtitle" && $0.element.isExternal == true }
+        let sidecarResults: [(Int, SubtitleTrack)] = await withTaskGroup(of: (Int, SubtitleTrack?).self) { group in
+            for (order, entry) in externalStreams {
+                group.addTask {
+                    let stream = entry
+                    let codec = (stream.codec ?? "ass").lowercased()
+                    let delivery = stream.deliveryURL
+                        ?? "/Videos/\(itemID)/\(media.id)/Subtitles/\(stream.index)/Stream.\(codec)"
+                    guard var components = URLComponents(
+                        url: URL(string: delivery, relativeTo: source.normalizedBaseURL)?.absoluteURL ?? source.normalizedBaseURL,
+                        resolvingAgainstBaseURL: false
+                    ) else { return (order, nil) }
+                    var query = components.queryItems ?? []
+                    query.append(URLQueryItem(name: "api_key", value: token))
+                    components.queryItems = query
+                    guard let remote = components.url else { return (order, nil) }
+                    var request = URLRequest(url: remote)
+                    request.setValue(token, forHTTPHeaderField: "X-Emby-Token")
+                    request.setValue("MediaBrowser Token=\"\(token)\"", forHTTPHeaderField: "Authorization")
+                    guard let (data, _) = try? await URLSession.shared.data(for: request), !data.isEmpty else { return (order, nil) }
+                    let suffix = codec.isEmpty ? "srt" : codec
+                    let target = cache.appendingPathComponent(LibraryID.hash("\(itemID)|subtitle|\(stream.index)") + "." + suffix)
+                    try? data.write(to: target, options: .atomic)
+                    let track = SubtitleTrack(
+                        id: "jellyfin-ext:\(itemID):\(stream.index)",
+                        displayName: SubtitleLabel.make(
+                            language: LanguageTag.normalizeISO(stream.language),
+                            format: SubtitleFormat(fileExtension: suffix), forced: stream.isForced ?? false, includeFormat: true
+                        ),
+                        language: LanguageTag.normalizeISO(stream.language),
+                        format: SubtitleFormat(fileExtension: suffix), source: .downloaded, url: target
+                    )
+                    return (order, track)
+                }
+            }
+            var collected: [(Int, SubtitleTrack)] = []
+            for await (order, track) in group {
+                if let track { collected.append((order, track)) }
+            }
+            return collected.sorted { $0.0 < $1.0 }
         }
+        let sidecars = sidecarResults.map(\.1)
 
         let key = "jellyfin://\(source.id)/\(itemID)/\(media.id)"
         let fingerprint = MediaFingerprint(path: key, fileSize: 0, modifiedAt: nil)
@@ -624,20 +636,32 @@ final class MobileLibraryModel: ObservableObject {
         guard !tracks.isEmpty else { return [] }
         let cache = supportDirectory.appendingPathComponent("SubtitleCache", isDirectory: true)
         try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-        var result: [SubtitleTrack] = []
-        for track in tracks {
-            let remoteSubtitle = String(track.id.dropFirst("remote:".count))
-            guard let (data, _) = try? await client.fetch(path: remoteSubtitle), !data.isEmpty else { continue }
-            let ext = (remoteSubtitle as NSString).pathExtension.lowercased()
-            let target = cache.appendingPathComponent(LibraryID.hash(remoteSubtitle) + "." + (ext.isEmpty ? "srt" : ext))
-            try? data.write(to: target, options: .atomic)
-            var local = track
-            local.id = "remote:" + remoteSubtitle
-            local.url = target
-            local.source = .downloaded
-            result.append(local)
+        // Download sidecars concurrently; sequential ASS downloads made tapping
+        // Play look unresponsive for 10+ seconds.
+        let results: [(Int, SubtitleTrack)] = await withTaskGroup(of: (Int, SubtitleTrack?).self) { group in
+            for (index, track) in tracks.enumerated() {
+                group.addTask {
+                    let remoteSubtitle = String(track.id.dropFirst("remote:".count))
+                    guard let (data, _) = try? await client.fetch(path: remoteSubtitle), !data.isEmpty else {
+                        return (index, nil)
+                    }
+                    let ext = (remoteSubtitle as NSString).pathExtension.lowercased()
+                    let target = cache.appendingPathComponent(LibraryID.hash(remoteSubtitle) + "." + (ext.isEmpty ? "srt" : ext))
+                    try? data.write(to: target, options: .atomic)
+                    var local = track
+                    local.id = "remote:" + remoteSubtitle
+                    local.url = target
+                    local.source = .downloaded
+                    return (index, local)
+                }
+            }
+            var collected: [(Int, SubtitleTrack)] = []
+            for await (index, item) in group {
+                if let item { collected.append((index, item)) }
+            }
+            return collected.sorted { $0.0 < $1.0 }
         }
-        return result
+        return results.map(\.1)
     }
 
     func loadWebDAVDirectory(source: WebDAVSource, path: String) async throws -> [RemoteEntry] {

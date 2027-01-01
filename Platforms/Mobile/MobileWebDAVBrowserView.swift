@@ -6,13 +6,21 @@ import SwiftUI
 struct MobileWebDAVBrowserView: View {
     @EnvironmentObject private var model: MobileLibraryModel
     let source: WebDAVSource
+    var initialPath: String = ""
 
     @State private var nav = RemotePathState()
+
+    init(source: WebDAVSource, initialPath: String = "") {
+        self.source = source
+        self.initialPath = initialPath
+        _nav = State(initialValue: RemotePathState(stack: RemotePath.stack(initialPath)))
+    }
     @State private var entries: [RemoteEntry] = []
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var playError: String?
     @State private var opening: String?
+    @State private var openGeneration = UUID()
     /// A listing that finishes after the user has moved on must not replace the
     /// directory now on screen.
     @State private var loadToken = UUID()
@@ -128,15 +136,24 @@ struct MobileWebDAVBrowserView: View {
         // the root view is already presenting that sheet, so a cover attached
         // there was silently dropped. Closing the player comes back to this
         // directory because the navigation stack is untouched.
-        .fullScreenCover(item: Binding(
+        .mobilePlayerCover(Binding(
             get: { model.browserPlayback },
             set: { model.browserPlayback = $0 }
-        )) { item in
-            MobilePlayerView(item: item)
-                .environmentObject(model)
-        }
+        ))
         .sheet(isPresented: $showPasswordSheet) { passwordSheet }
         .sheet(isPresented: $showMatchSheet) { matchSheet }
+        .overlay {
+            if let opening {
+                MobilePreparingPlaybackOverlay(
+                    fileName: (opening as NSString).lastPathComponent,
+                    onCancel: {
+                        openGeneration = UUID()
+                        self.opening = nil
+                    }
+                )
+                .zIndex(50)
+            }
+        }
     }
 
     private var pathBar: some View {
@@ -661,16 +678,15 @@ struct MobileWebDAVBrowserView: View {
                                         Task { await playEpisode(target, item: selected, seriesTitle: metadata.work.title) }
                                     }
                                 } label: {
-                                    Label("播放", systemImage: "play.fill")
-                                        .frame(minHeight: 44)
+                                    Label(opening != nil ? "准备中…" : "播放", systemImage: "play.fill")
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .tint(MobileTheme.accentFill)
+                                .buttonStyle(MobileActionButtonStyle(prominent: true))
+                                .disabled(opening != nil)
+                                .accessibilityIdentifier("webdav-hero-play")
                                 Button("查看文件") { showRawFiles = true }
-                                    .buttonStyle(.bordered)
-                                    .frame(minHeight: 44)
+                                    .buttonStyle(MobileActionButtonStyle(prominent: false))
+                                    .accessibilityIdentifier("webdav-hero-files")
                             }
-                            .font(.subheadline.weight(.medium))
                         }
                     }
                     if let overview = metadata.work.overview, !overview.isEmpty {
@@ -757,12 +773,9 @@ struct MobileWebDAVBrowserView: View {
                     Button {
                         Task { await playEpisode(item.entry, item: item, seriesTitle: seriesTitle) }
                     } label: {
-                        Label("播放本集", systemImage: "play.fill")
-                            .frame(minHeight: 44)
-                            .padding(.horizontal, 8)
+                        Label(opening != nil ? "准备中…" : "播放本集", systemImage: "play.fill")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(MobileTheme.accentFill)
+                    .buttonStyle(MobileActionButtonStyle(prominent: true))
                     .disabled(opening != nil)
                     if opening == item.entry.path { ProgressView().controlSize(.small) }
                     Spacer()
@@ -818,17 +831,15 @@ struct MobileWebDAVBrowserView: View {
                                         Task { await play(target, titleOverride: work.title) }
                                     }
                                 } label: {
-                                    Label("播放", systemImage: "play.fill")
-                                        .frame(minHeight: 44)
+                                    Label(opening != nil ? "准备中…" : "播放", systemImage: "play.fill")
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .tint(MobileTheme.accentFill)
-                                .disabled(selectedVersionEntry == nil)
+                                .buttonStyle(MobileActionButtonStyle(prominent: true))
+                                .disabled(opening != nil || selectedVersionEntry == nil)
+                                .accessibilityIdentifier("webdav-hero-play")
                                 Button("查看文件") { showRawFiles = true }
-                                    .buttonStyle(.bordered)
-                                    .frame(minHeight: 44)
+                                    .buttonStyle(MobileActionButtonStyle(prominent: false))
+                                    .accessibilityIdentifier("webdav-hero-files")
                             }
-                            .font(.subheadline.weight(.medium))
                         }
                     }
                     if let overview = work.overview, !overview.isEmpty {
@@ -1095,9 +1106,13 @@ struct MobileWebDAVBrowserView: View {
 
     private func play(_ entry: RemoteEntry, titleOverride: String? = nil, subtitleOverride: String? = nil) async {
         guard opening == nil else { return }
+        let token = UUID()
+        openGeneration = token
         opening = entry.path
-        defer { opening = nil }
-        if let item = await model.remotePlaybackItem(source: source, entry: entry, siblings: entries, titleOverride: titleOverride, subtitleOverride: subtitleOverride) {
+        defer { if openGeneration == token { opening = nil } }
+        let item = await model.remotePlaybackItem(source: source, entry: entry, siblings: entries, titleOverride: titleOverride, subtitleOverride: subtitleOverride)
+        guard openGeneration == token, !Task.isCancelled else { return }
+        if let item {
             playError = nil
             model.browserPlayback = item
         } else {

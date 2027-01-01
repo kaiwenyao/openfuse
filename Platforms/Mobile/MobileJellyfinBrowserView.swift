@@ -320,10 +320,7 @@ private struct MobileJellyfinSeriesView: View {
         .navigationTitle(series.name)
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
-        .fullScreenCover(item: $playbackItem) { playback in
-            MobilePlayerView(item: playback)
-                .environmentObject(model)
-        }
+        .mobilePlayerCover($playbackItem)
     }
 
     private var content: some View {
@@ -686,10 +683,7 @@ private struct MobileJellyfinDetailView: View {
         .navigationTitle(detail.name)
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadDetail() }
-        .fullScreenCover(item: $playbackItem) { playback in
-            MobilePlayerView(item: playback)
-                .environmentObject(model)
-        }
+        .mobilePlayerCover($playbackItem)
     }
 
     private var heroImageURL: URL? {

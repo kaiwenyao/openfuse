@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct OpenFuseMobileApp: App {
+    @UIApplicationDelegateAdaptor(OpenFuseMobileAppDelegate.self) private var appDelegate
     @StateObject private var model = MobileLibraryModel()
     @AppStorage("openfuse.appearance") private var appearance = "system"
 

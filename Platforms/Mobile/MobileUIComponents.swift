@@ -198,3 +198,53 @@ struct MobileFallbackRemoteImage: View {
         return decoded
     }
 }
+
+
+/// Identical geometry for primary and secondary page actions (fixes oversized
+/// pill label + minHeight-inside-label vs outside-button mismatches).
+struct MobileActionButtonStyle: ButtonStyle {
+    var prominent: Bool = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(prominent ? Color.white : MobileTheme.accent)
+            .padding(.horizontal, 18)
+            .frame(height: 40)
+            .background(
+                configuration.isPressed ? (prominent ? MobileTheme.accentFill.opacity(0.8) : MobileTheme.accent.opacity(0.18))
+                                        : (prominent ? MobileTheme.accentFill : MobileTheme.accent.opacity(0.10)),
+                in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+            )
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.85 : 1)
+    }
+}
+
+struct MobilePreparingPlaybackOverlay: View {
+    let fileName: String
+    var onCancel: (() -> Void)? = nil
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.22).ignoresSafeArea()
+            VStack(spacing: 12) {
+                ProgressView().controlSize(.large).tint(MobileTheme.accent)
+                Text("正在准备播放…").font(.headline)
+                Text(fileName)
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .lineLimit(2).multilineTextAlignment(.center)
+                if let onCancel {
+                    Button("取消") { onCancel() }
+                        .buttonStyle(.bordered)
+                        .padding(.top, 4)
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: 300)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .shadow(radius: 20)
+        }
+        .transition(.opacity)
+    }
+}
