@@ -14,6 +14,7 @@ struct MobileMPVTrack: Identifiable, Hashable {
         if let title, !title.isEmpty { return title }
         if let language, !language.isEmpty {
             switch language.lowercased() {
+            case "zh": return "中文"
             case "zh-hans", "zh-cn", "chi": return "中文（简体）"
             case "zh-hant", "zh-tw": return "中文（繁體）"
             case "eng", "en": return "English"
@@ -21,6 +22,7 @@ struct MobileMPVTrack: Identifiable, Hashable {
             default: return language
             }
         }
+        if let language, language.lowercased() == "zh" { return "中文" }
         return "轨道 \(id)"
     }
 }
@@ -115,16 +117,24 @@ final class MobileMPVEngine: ObservableObject {
         setOption("gpu-context", "moltenvk", on: handle)
         setOption("hwdec", "videotoolbox", on: handle)
         setOption("keep-open", "yes", on: handle)
-        setOption("subs-match-os-language", "yes", on: handle)
-        setOption("subs-fallback", "yes", on: handle)
-        setOption("sub-scale-by-window", "no", on: handle)
-        setOption("sub-font-size", "46", on: handle)
+        // Match macOS MPVEngine subtitle behaviour: respect ASS styles and margins,
+        // never override font family/size or sub-pos. `sub-use-margins=no` keeps
+        // subtitles on the video picture instead of down in letterbox black bars.
+        setOption("sub-auto", "no", on: handle)
+        setOption("sub-ass", "yes", on: handle)
+        setOption("sub-scale-with-window", "yes", on: handle)
+        setOption("sub-use-margins", "no", on: handle)
         setOption("sub-margin-y", "0", on: handle)
-        if let resources = Bundle.main.resourceURL?.path {
-            setOption("sub-fonts-dir", resources, on: handle)
-        }
+        // Bundled Noto Sans CJK SC as fallback family for fonts not installed on
+        // iOS (e.g. 微软雅黑 / 方正黑体_GBK); ASS sizes, colours and layout stay native.
         setOption("sub-font", "Noto Sans CJK SC", on: handle)
         setOption("sub-font-provider", "fontconfig", on: handle)
+        setOption("subs-match-os-language", "yes", on: handle)
+        setOption("subs-fallback", "yes", on: handle)
+        if let resources = Bundle.main.resourceURL?.path {
+            // Register bundled Noto CJK with fontconfig for glyph fallback; do not force family.
+            setOption("sub-fonts-dir", resources, on: handle)
+        }
         if !headers.isEmpty {
             let fields = headers.map { "\($0.key): \($0.value)" }.joined(separator: ",")
             setOption("http-header-fields", fields, on: handle)
@@ -250,17 +260,10 @@ final class MobileMPVEngine: ObservableObject {
         setDouble("sub-speed", factor)
     }
 
-    /// Positions subtitles using `sub-pos` (percentage from the top of the screen),
-    /// computed from the rendered picture's bottom edge so letterbox height or
-    /// PlayRes scaling never pushes subs into the black border or off screen.
-    func setSubtitleBottomMargin(_ positionPercent: Double) {
-        let percent = min(max(positionPercent, 5), 96)
-        queue.async { [weak self] in
-            guard let self, let handle = self.getHandle() else { return }
-            // Reset margin to 0 so only sub-pos governs vertical placement.
-            mpv_set_property_string(handle, "sub-margin-y", "0")
-            let status = self.setDoubleOnQueue("sub-pos", percent, on: handle)
-        }
+    func setSubtitlePositionPercent(_ percent: Double) {
+        guard percent.isFinite else { return }
+        let clamped = min(max(percent, 5), 96)
+        setDouble("sub-pos", clamped)
     }
 
     func selectSubtitle(_ id: Int64?) {

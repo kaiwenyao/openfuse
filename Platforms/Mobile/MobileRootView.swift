@@ -121,7 +121,7 @@ struct MobileRootView: View {
                     writeVerifyReceipt(["foundEntry": true, "itemBuilt": false])
                     return
                 }
-                writeVerifyReceipt(["foundEntry": true, "itemBuilt": true, "file": entry.baseName])
+                writeVerifyReceipt(["foundEntry": true, "itemBuilt": true, "file": entry.baseName, "sidecars": item.sidecarSubtitles.map(\.displayName)])
                 model.browserPlayback = item
                 if env["OPENFUSE_DEVICE_VERIFY_AUTO_FULLSCREEN"] == "1" {
                     try? await Task.sleep(nanoseconds: 4_000_000_000)

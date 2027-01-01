@@ -72,11 +72,11 @@ private struct MPVSessionPlayerView: View {
     @State private var explicitSubtitleSelection = false
     @State private var isInterrupted = false
     @State private var didFinishNaturally = false
+    @State private var didPauseAtEnvTarget = false
     @State private var interruptedPosition: TimeInterval = 0
     @State private var lastReportedAt: TimeInterval = -100
     @State private var scrubPosition: Double?
     @State private var lastViewSize: CGSize = .zero
-    @State private var lastSubtitleMargin: Double = -1
     @ObservedObject private var orientation = MobilePlayerOrientation.shared
 
     private let ticker = Timer.publish(every: 0.4, on: .main, in: .common).autoconnect()
@@ -169,7 +169,6 @@ private struct MPVSessionPlayerView: View {
             .onAppear {
                 lastViewSize = geo.size
                 startIfNeeded()
-                updateSubtitleMargin(for: geo.size)
                 if let raw = ProcessInfo.processInfo.environment["OPENFUSE_DEVICE_VERIFY_CLOSE_AFTER"], let sec = Double(raw), sec > 0 {
                     Task { @MainActor in
                         try? await Task.sleep(nanoseconds: UInt64(sec * 1_000_000_000))
@@ -180,16 +179,22 @@ private struct MPVSessionPlayerView: View {
             }
             .onChange(of: geo.size) { _, newSize in
                 lastViewSize = newSize
-                updateSubtitleMargin(for: newSize)
+                updateSubtitlePosition()
             }
-            .onChange(of: chromeVisible) { _, _ in updateSubtitleMargin(for: geo.size) }
-            .onChange(of: engine.videoAspect) { _, _ in updateSubtitleMargin(for: geo.size) }
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .ignoresSafeArea()
         .onDisappear { cleanup() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { saveProgress() } }
-        .onChange(of: engine.isReady) { _, ready in if ready { reportStartIfNeeded() } }
+        .onChange(of: engine.isReady) { _, ready in
+            if ready {
+                reportStartIfNeeded()
+                updateSubtitlePosition()
+            }
+        }
+        .onChange(of: engine.videoAspect) { _, _ in
+            if lastViewSize.width > 0 { updateSubtitlePosition() }
+        }
         .onReceive(ticker) { _ in tick() }
         .task {
             guard let raw = ProcessInfo.processInfo.environment["OPENFUSE_AUTOPLAY_STOP_AFTER"],
@@ -516,8 +521,7 @@ private struct MPVSessionPlayerView: View {
                 }
                 if !restoredSubtitle, !engine.subtitleTracks.isEmpty {
                     if let raw = envSubtitleOverride(playback: playback) {
-                        applyEnvOrExplicit(raw)
-                        restoredSubtitle = true
+                        if applyEnvOrExplicit(raw) { restoredSubtitle = true }
                     } else if let raw = saved?.preferredSubtitleTrackID {
                         if raw == "off" || raw == "mpv-sub:none" {
                             explicitSubtitleSelection = true
@@ -549,24 +553,22 @@ private struct MPVSessionPlayerView: View {
         let env = ProcessInfo.processInfo.environment
         if let raw = env["OPENFUSE_AUTOPLAY_SUBTITLE_INDEX"], let n = Int(raw) {
             if n == 0 { return "off" }
-            if sidecarAtOffset(playback.sidecarSubtitles, n - 1) != nil {
-                // Select after sidecars appear by matching index below in explicit branch.
-                return "env-index:\(n - 1)"
-            }
+            return "env-index:\(n - 1)"
         }
         return nil
     }
 
-    private func sidecarAtOffset(_ list: [SubtitleTrack], _ offset: Int) -> SubtitleTrack? {
-        list.indices.contains(offset) ? list[offset] : nil
-    }
-
-    private func applyEnvOrExplicit(_ raw: String) {
-        if raw == "off" { explicitSubtitleSelection = true; engine.selectSubtitle(nil) }
-        else if raw.hasPrefix("env-index:"), let index = Int(raw.dropFirst("env-index:".count)) {
+    private func applyEnvOrExplicit(_ raw: String) -> Bool {
+        if raw == "off" { explicitSubtitleSelection = true; engine.selectSubtitle(nil); return true }
+        if raw.hasPrefix("env-index:"), let index = Int(raw.dropFirst("env-index:".count)) {
             let sidecars = engine.subtitleTracks.filter(\.external)
-            if sidecars.indices.contains(index) { engine.selectSubtitle(sidecars[index].id) }
+            if sidecars.indices.contains(index) {
+                engine.selectSubtitle(sidecars[index].id)
+                return true
+            }
+            return false
         }
+        return false
     }
 
     private func simplifiedSidecar(in tracks: [MobileMPVTrack]) -> MobileMPVTrack? {
@@ -626,26 +628,22 @@ private struct MPVSessionPlayerView: View {
         engine.setSubtitleDelay(subtitleOffset)
     }
 
-    private func updateSubtitleMargin(for size: CGSize) {
-        let aspect = engine.videoAspect > 0 ? engine.videoAspect : 16.0 / 9.0
-        let pictureHeight = min(size.height, size.width / aspect)
-        let bottomBlackBar = max(0, (size.height - pictureHeight) / 2)
-        let landscape = size.width > size.height
-        let pictureBottom = size.height - bottomBlackBar
-        // mpv `sub-pos` is the subtitle TOP offset from the top of the window.
-        // Keep subtitle box above picture bottom and above the bottom control bar.
-        let panelClearance: CGFloat = landscape ? 72 : 214
-        let textHeight: CGFloat = 30
-        let targetTopY = max(30, min(pictureBottom - (chromeVisible ? 50 : 40), size.height - panelClearance - textHeight))
-        let percent = ((targetTopY / max(size.height, 1) * 100) * 2).rounded() / 2
-        if abs(Double(percent) - lastSubtitleMargin) > 0.1 {
-            lastSubtitleMargin = Double(percent)
-            engine.setSubtitleBottomMargin(Double(percent))
-        }
+    /// With `sub-use-margins=no`, mpv `sub-pos` positions subtitles relative to the
+    /// video picture rather than letterbox bars. Fixed 90 puts a two-line ASS block
+    /// in the lower band (~78–88% down the picture, calibrated on real S01E01 of
+    /// Three-Body on iPhone 16 Pro Max): low inside the picture layer, clear of the
+    /// picture bottom edge and above the landscape control bar. Does not touch ASS
+    /// files or per-script alignment/font/colour styling.
+    private func updateSubtitlePosition() {
+        engine.setSubtitlePositionPercent(90)
     }
 
     private func tick() {
         positionMirror = engine.position
+        if !didPauseAtEnvTarget, let raw = ProcessInfo.processInfo.environment["OPENFUSE_AUTOPLAY_PAUSE_AT"], let target = Double(raw), engine.position >= target {
+            didPauseAtEnvTarget = true
+            engine.pause()
+        }
         if engine.duration > 0, engine.position - lastReportedAt >= 10 {
             lastReportedAt = engine.position
             model.reportPlaybackProgress(currentItem, position: engine.position, isPaused: engine.isPaused)
@@ -654,7 +652,6 @@ private struct MPVSessionPlayerView: View {
            let target = Double(raw), engine.position >= target, !engine.isPaused {
             engine.pause()
         }
-        if lastViewSize.width > 0 { updateSubtitleMargin(for: lastViewSize) }
     }
 
     private func toggleChrome() {
