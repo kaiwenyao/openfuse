@@ -955,15 +955,15 @@ struct MobileWebDAVBrowserView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 failureNotice(metadata)
-                HStack {
+                HStack(spacing: 10) {
                     Text("\(videos.count) 部影片").font(.headline)
-                    Spacer()
+                    Spacer(minLength: 8)
                     Button("查看文件") { showRawFiles = true }
-                        .buttonStyle(.bordered)
-                        .frame(minHeight: 44)
-                    Button("重新匹配影视资料…") { openMatchSheet(metadata) }
-                        .font(.caption)
-                        .frame(minHeight: 44)
+                        .buttonStyle(MobileActionButtonStyle(prominent: false, height: 34))
+                        .accessibilityIdentifier("multi-view-files")
+                    Button("重新匹配") { openMatchSheet(metadata) }
+                        .buttonStyle(MobileActionButtonStyle(prominent: false, height: 34))
+                        .accessibilityLabel("重新匹配影视资料")
                 }
                 ForEach(videos) { entry in
                     let work = metadata.work(for: entry.path)
@@ -982,14 +982,11 @@ struct MobileWebDAVBrowserView: View {
                                 Button {
                                     Task { await play(entry, titleOverride: work.title) }
                                 } label: {
-                                    Label("播放", systemImage: "play.fill")
-                                        .font(.subheadline.weight(.medium))
-                                        .frame(minHeight: 44)
-                                        .padding(.horizontal, 8)
+                                    Label(opening != nil ? "准备中…" : "播放", systemImage: "play.fill")
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .tint(MobileTheme.accentFill)
+                                .buttonStyle(MobileActionButtonStyle(prominent: true, height: 38))
                                 .disabled(opening != nil)
+                                .accessibilityIdentifier("multi-movie-play")
                             }
                         }
                         if let overview = work.overview, !overview.isEmpty {

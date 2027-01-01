@@ -39,6 +39,7 @@ struct MobileRootView: View {
     @State private var autoplayItem: MobilePlaybackItem?
     @State private var demoDetailGroup: LibraryGroup?
     @State private var verifyBrowserSource: WebDAVSource?
+    @State private var verifyBrowserPathOverride: String = ""
 
     private var videoTypes: [UTType] {
         [.movie, .video, UTType(filenameExtension: "mkv"), UTType(filenameExtension: "ts")].compactMap { $0 }
@@ -80,7 +81,7 @@ struct MobileRootView: View {
         .mobilePlayerCover($autoplayItem)
         .fullScreenCover(item: $verifyBrowserSource) { source in
             NavigationStack {
-                MobileWebDAVBrowserView(source: source, initialPath: ProcessInfo.processInfo.environment["OPENFUSE_DEVICE_VERIFY_PATH"] ?? "")
+                MobileWebDAVBrowserView(source: source, initialPath: verifyBrowserPathOverride)
                     .environmentObject(model)
             }
         }
@@ -102,19 +103,30 @@ struct MobileRootView: View {
            let source = await model.addWebDAV(name: "OpenList", urlText: urlText, username: user, password: pw) {
             selectedTab = .files
             let step = env["OPENFUSE_DEVICE_VERIFY_STEP"] ?? "browser"
-            if step == "player" {
-                let path = env["OPENFUSE_DEVICE_VERIFY_FILE"] ?? ""
-                let parent = (path as NSString).deletingLastPathComponent
+            let fullFilePath = env["OPENFUSE_DEVICE_VERIFY_FILE"] ?? ""
+            let parent = env["OPENFUSE_DEVICE_VERIFY_PATH"].flatMap { $0.isEmpty ? nil : $0 } ?? (fullFilePath as NSString).deletingLastPathComponent
+            verifyBrowserPathOverride = step == "player" ? parent : (env["OPENFUSE_DEVICE_VERIFY_PATH"] ?? "")
+            verifyBrowserSource = source
+            guard step == "player" else { return }
+            let targetName = (fullFilePath as NSString).lastPathComponent
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
                 let listing = (try? await model.loadWebDAVDirectory(source: source, path: parent)) ?? []
-                if let entry = listing.first(where: { $0.path == path }) {
-                    autoplayItem = await model.remotePlaybackItem(source: source, entry: entry, siblings: listing)
-                    if env["OPENFUSE_DEVICE_VERIFY_AUTO_FULLSCREEN"] == "1" {
-                        try? await Task.sleep(nanoseconds: 3_000_000_000)
-                        MobilePlayerOrientation.shared.setLandscapeFullscreen(true)
-                    }
+                let entry = listing.first { $0.path == fullFilePath } ?? listing.first { ($0.path as NSString).lastPathComponent == targetName } ?? listing.first(where: \.isPlayableVideo)
+                guard let entry else {
+                    writeVerifyReceipt(["foundEntry": false, "dir": parent, "count": listing.count])
+                    return
                 }
-            } else {
-                verifyBrowserSource = source
+                guard let item = await model.remotePlaybackItem(source: source, entry: entry, siblings: listing) else {
+                    writeVerifyReceipt(["foundEntry": true, "itemBuilt": false])
+                    return
+                }
+                writeVerifyReceipt(["foundEntry": true, "itemBuilt": true, "file": entry.baseName])
+                model.browserPlayback = item
+                if env["OPENFUSE_DEVICE_VERIFY_AUTO_FULLSCREEN"] == "1" {
+                    try? await Task.sleep(nanoseconds: 4_000_000_000)
+                    MobilePlayerOrientation.shared.setLandscapeFullscreen(true)
+                }
             }
             return
         }
@@ -188,6 +200,11 @@ struct MobileRootView: View {
             }
         }
         autoplayItem = await model.playbackItemAsync(for: work, episode: chosenEpisode)
+    }
+
+    private func writeVerifyReceipt(_ obj: [String: Any]) {
+        guard JSONSerialization.isValidJSONObject(obj), let data = try? JSONSerialization.data(withJSONObject: obj) else { return }
+        try? data.write(to: model.supportDirectory.appendingPathComponent("device-verify-receipt.json"))
     }
 
     private var compactView: some View {

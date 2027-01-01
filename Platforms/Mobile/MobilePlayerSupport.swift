@@ -573,5 +573,3 @@ extension View {
         background(MobilePlayerModalBridge(item: item))
     }
 }
-
-

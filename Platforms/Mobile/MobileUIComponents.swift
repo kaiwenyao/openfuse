@@ -204,13 +204,14 @@ struct MobileFallbackRemoteImage: View {
 /// pill label + minHeight-inside-label vs outside-button mismatches).
 struct MobileActionButtonStyle: ButtonStyle {
     var prominent: Bool = true
+    var height: CGFloat = 38
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(prominent ? Color.white : MobileTheme.accent)
             .padding(.horizontal, 18)
-            .frame(height: 40)
+            .frame(height: height)
             .background(
                 configuration.isPressed ? (prominent ? MobileTheme.accentFill.opacity(0.8) : MobileTheme.accent.opacity(0.18))
                                         : (prominent ? MobileTheme.accentFill : MobileTheme.accent.opacity(0.10)),

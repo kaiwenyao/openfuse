@@ -666,6 +666,11 @@ private struct AVPlayerMobileCore: View {
     }
 
     private func closePlayer() {
+        if ProcessInfo.processInfo.environment["OPENFUSE_DEVICE_VERIFY_CLOSE_AFTER"] != nil {
+            let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("close-test.log")
+            if let fh = try? FileHandle(forWritingTo: url) { fh.seekToEndOfFile(); fh.write(Data("close\n".utf8)); try? fh.close() }
+            else { try? Data("close\n".utf8).write(to: url) }
+        }
         cleanup()
         if let onClose { onClose() } else { dismiss() }
     }
