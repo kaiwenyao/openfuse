@@ -104,6 +104,11 @@ final class MobileLibraryModel: ObservableObject {
             seedBundledSampleIfNeeded()
         }
         reload()
+        // Remove legacy rows whose baseURL lacks an http(s) scheme: those cannot
+        // produce valid requests and would fail every browse attempt.
+        for source in sourceStore.sources where (source.baseURL.scheme ?? "").lowercased() != "http" && (source.baseURL.scheme ?? "").lowercased() != "https" {
+            removeWebDAV(source)
+        }
     }
 
     var countsText: String {
