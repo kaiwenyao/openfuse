@@ -187,11 +187,20 @@ private struct AVPlayerMobileCore: View {
                     .allowsHitTesting(false)
                 }
 
+                if landscape {
+                    MobileLandscapeSwipeLayer(
+                        size: geo.size,
+                        onTap: { toggleChrome() },
+                        onActivity: { scheduleAutoHide() }
+                    )
+                }
+
                 if chromeVisible {
                     VStack {
-                        topBar(landscape: landscape)
                         Spacer()
-                        bottomPanel(landscape: landscape)
+                        floatingChrome(landscape: landscape)
+                            .padding(.horizontal, landscape ? max(48, geo.size.width * 0.06) : 14)
+                            .padding(.bottom, geo.size.height * (landscape ? 0.14 : 0.17))
                     }
                 }
 
@@ -269,199 +278,46 @@ private struct AVPlayerMobileCore: View {
 
     // MARK: - Chrome
 
-    private func topBar(landscape: Bool) -> some View {
-        HStack(spacing: 10) {
-            Button { closePlayer() } label: {
-                Image(systemName: "xmark").font(.body.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(.black.opacity(0.55), in: Circle())
-            }
-            .accessibilityLabel("关闭播放器")
-            .accessibilityIdentifier("player-close-button")
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
-                let subtitleLine = [item.subtitle, orientation.isLandscapeFullscreen ? selectedSubtitleLabel : item.versionLabel]
-                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                if !subtitleLine.isEmpty {
-                    Text(subtitleLine).font(.caption2).foregroundStyle(.white.opacity(0.78)).lineLimit(1)
-                }
-            }
-            Spacer(minLength: 8)
-
-            Button { toggleLandscapeFullscreen() } label: {
-                Image(systemName: orientation.isLandscapeFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                    .font(.body.weight(.semibold))
-            }
-            .buttonStyle(PlayerIconButtonStyle())
-            .accessibilityLabel(orientation.isLandscapeFullscreen ? "退出全屏" : "全屏播放")
-            .accessibilityIdentifier("player-fullscreen-button")
-            .accessibilityValue(orientation.isLandscapeFullscreen ? "landscape-fullscreen" : "normal")
-
-            if pipSupported, pipController != nil || !landscape {
-                Button {
-                    if pipController?.isPictureInPictureActive == true { pipController?.stopPictureInPicture() }
-                    else { pipController?.startPictureInPicture() }
-                } label: { Image(systemName: "pip.enter").font(.body) }
-                .buttonStyle(PlayerIconButtonStyle())
-                .accessibilityLabel("画中画")
-            }
-            MobileAirPlayButton().frame(width: 36, height: 36)
-            Button { showingPlaybackInfo = true } label: { Image(systemName: "info.circle").font(.body) }
-                .buttonStyle(PlayerIconButtonStyle(minimumSize: 36))
-                .accessibilityLabel("播放信息")
-        }
-        .padding(.horizontal, landscape ? 22 : 14)
-        .padding(.top, landscape ? 4 : 6)
-        .padding(.bottom, 10)
-        .background(Color(white: 0.06).opacity(0.96))
-    }
-
-    @ViewBuilder
-    private func bottomPanel(landscape: Bool) -> some View {
-        if landscape {
-            // Infuse-style single slim row in landscape (no tall stacked box).
-            HStack(spacing: 4) {
-                Button { togglePlayback() } label: {
-                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 14, weight: .bold))
-                        .frame(width: 34, height: 34)
-                        .background(.white, in: Circle()).foregroundStyle(.black)
-                }
-                .accessibilityLabel(isPlaying ? "暂停" : "播放")
-                Button { seekBy(-10) } label: { Image(systemName: "gobackward.10").font(.system(size: 17)) }
-                    .buttonStyle(PlayerIconButtonStyle(minimumSize: 34)).accessibilityLabel("快退 10 秒")
-                Button { seekBy(10) } label: { Image(systemName: "goforward.10").font(.system(size: 17)) }
-                    .buttonStyle(PlayerIconButtonStyle(minimumSize: 34)).accessibilityLabel("快进 10 秒")
-
-                Text(MobilePlayerSupport.timecode(scrubPosition ?? currentTime))
-                    .font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.9))
-                    .frame(width: 42)
-                Slider(
-                    value: Binding(get: { scrubPosition ?? (duration > 0 ? min(currentTime, duration) : 0) }, set: { scrubPosition = $0 }),
-                    in: 0...max(duration, 0.1),
-                    onEditingChanged: { editing in
-                        if !editing, let target = scrubPosition { seek(to: target); scrubPosition = nil }
-                        scheduleAutoHide()
-                    }
-                )
-                .tint(.white)
-                .frame(minWidth: 80)
-                .accessibilityLabel("播放进度")
-                Text(MobilePlayerSupport.timecode(duration))
-                    .font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
-                    .frame(width: 42)
-
-                if !adjacentEpisodes.isEmpty {
-                    Button { showingEpisodes = true } label: { Image(systemName: "list.bullet").font(.body) }
-                        .buttonStyle(PlayerIconButtonStyle(minimumSize: 36)).accessibilityLabel("选集")
-                }
-                Button { openPanel(.subtitles) } label: {
-                    Image(systemName: selectedSubtitleKey == nil ? "captions.bubble" : "captions.bubble.fill").font(.body)
-                }
-                .buttonStyle(PlayerIconButtonStyle(minimumSize: 36))
-                .accessibilityLabel("字幕")
-                .accessibilityIdentifier("player-subtitle-button")
-                if !audioOptions.isEmpty {
-                    Button { openPanel(.audio) } label: { Image(systemName: "waveform").font(.body) }
-                        .buttonStyle(PlayerIconButtonStyle(minimumSize: 36)).accessibilityLabel("音轨")
-                }
-                Button { openPanel(.speed) } label: {
-                    Text(MobilePlayerSupport.speedText(playbackRate)).font(.subheadline.weight(.semibold))
-                }
-                .buttonStyle(PlayerIconButtonStyle(minimumSize: 36))
-                .frame(minWidth: 40)
-                .accessibilityLabel("倍速")
-
-                Menu {
-                    Button(fillScreen ? "适应画面（不裁切）" : "填满屏幕") { fillScreen.toggle() }
-                    if canToggleJellyfinMode {
-                        Button(item.isTranscoded ? "切换为原画直连" : "切换为服务器转码") { toggleJellyfinMode() }
-                    }
-                    Button("播放信息") { showingPlaybackInfo = true }
-                } label: { Image(systemName: "ellipsis").font(.body.weight(.semibold)) }
-                    .frame(width: 36, height: 36)
-                    .accessibilityLabel("更多播放设置")
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 52)
-            .background(Color(white: 0.08).opacity(0.96), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .padding(.horizontal, 14)
-            .padding(.bottom, 4)
-        } else {
-            portraitBottomPanel
-        }
-    }
-
-    private var portraitBottomPanel: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 10) {
-                Text(MobilePlayerSupport.timecode(scrubPosition ?? currentTime)).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.9))
-                Slider(
-                    value: Binding(get: { scrubPosition ?? (duration > 0 ? min(currentTime, duration) : 0) }, set: { scrubPosition = $0 }),
-                    in: 0...max(duration, 0.1),
-                    onEditingChanged: { editing in
-                        if !editing, let target = scrubPosition { seek(to: target); scrubPosition = nil }
-                        scheduleAutoHide()
-                    }
-                )
-                .tint(.white).accessibilityLabel("播放进度")
-                Text(MobilePlayerSupport.timecode(duration)).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
-            }
-            HStack(spacing: 26) {
-                Button { switchAdjacent(offset: -1) } label: { Image(systemName: "backward.end.fill").font(.system(size: 17)) }
-                    .buttonStyle(PlayerIconButtonStyle()).disabled(!hasPreviousEpisode).accessibilityLabel("上一集")
-                Button { seekBy(-10) } label: { Image(systemName: "gobackward.10").font(.system(size: 20)) }
-                    .buttonStyle(PlayerIconButtonStyle()).accessibilityLabel("快退 10 秒")
-                Button { togglePlayback() } label: {
-                    Image(systemName: isPlaying ? "pause.fill" : "play.fill").font(.system(size: 24, weight: .bold))
-                        .frame(width: 52, height: 52).background(.white, in: Circle()).foregroundStyle(.black)
-                }
-                .accessibilityLabel(isPlaying ? "暂停" : "播放")
-                Button { seekBy(10) } label: { Image(systemName: "goforward.10").font(.system(size: 20)) }
-                    .buttonStyle(PlayerIconButtonStyle()).accessibilityLabel("快进 10 秒")
-                Button { switchAdjacent(offset: 1) } label: { Image(systemName: "forward.end.fill").font(.system(size: 17)) }
-                    .buttonStyle(PlayerIconButtonStyle()).disabled(!hasNextEpisode).accessibilityLabel("下一集")
-            }
-            HStack(spacing: 0) {
-                if !adjacentEpisodes.isEmpty {
-                    Button { showingEpisodes = true } label: { Image(systemName: "list.bullet").font(.body) }
-                        .buttonStyle(PlayerIconButtonStyle(minimumSize: 38)).accessibilityLabel("选集")
-                    Spacer(minLength: 0)
-                }
-                Button { openPanel(.subtitles) } label: {
-                    Image(systemName: selectedSubtitleKey == nil ? "captions.bubble" : "captions.bubble.fill").font(.body)
-                }
-                .buttonStyle(PlayerIconButtonStyle(minimumSize: 38)).accessibilityLabel("字幕").accessibilityIdentifier("player-subtitle-button")
-                Spacer(minLength: 0)
-                if !audioOptions.isEmpty {
-                    Button { openPanel(.audio) } label: { Image(systemName: "waveform").font(.body) }
-                        .buttonStyle(PlayerIconButtonStyle(minimumSize: 38)).accessibilityLabel("音轨")
-                    Spacer(minLength: 0)
-                }
-                Button { openPanel(.speed) } label: { Text(MobilePlayerSupport.speedText(playbackRate)).font(.subheadline.weight(.semibold)) }
-                    .buttonStyle(PlayerIconButtonStyle(minimumSize: 38)).accessibilityLabel("倍速")
-                Spacer(minLength: 0)
-                Button { openPanel(.timing) } label: { Image(systemName: "timer").font(.body) }
-                    .buttonStyle(PlayerIconButtonStyle(minimumSize: 38)).accessibilityLabel("字幕同步")
-                Spacer(minLength: 0)
-                Menu {
-                    Button(fillScreen ? "适应画面（不裁切）" : "填满屏幕") { fillScreen.toggle() }
-                    if canToggleJellyfinMode { Button(item.isTranscoded ? "切换为原画直连" : "切换为服务器转码") { toggleJellyfinMode() } }
-                    Button("播放信息") { showingPlaybackInfo = true }
-                } label: { Image(systemName: "ellipsis").font(.body.weight(.semibold)) }
-                    .frame(width: 38, height: 38).accessibilityLabel("更多播放设置")
-            }
-            HStack {
-                Text("字幕：\(selectedSubtitleLabel)").font(.caption2).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
-                Spacer(minLength: 8)
-                Text("音轨：\(selectedAudioLabel)").font(.caption2).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
-            }
-        }
-        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 10)
-        .background(Color(white: 0.08).opacity(0.96), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .padding(.horizontal, 10).padding(.bottom, 10)
+    private func floatingChrome(landscape: Bool) -> some View {
+        let subtitleLine = [item.subtitle, orientation.isLandscapeFullscreen ? selectedSubtitleLabel : item.versionLabel]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        return MobileFloatingPlayerChrome(
+            itemTitle: item.title,
+            subtitleLine: subtitleLine,
+            landscape: landscape,
+            isPlaying: isPlaying,
+            isLandscapeFullscreen: orientation.isLandscapeFullscreen,
+            currentTime: currentTime,
+            duration: duration,
+            scrubPosition: $scrubPosition,
+            playbackRate: playbackRate,
+            hasSelectedSubtitle: selectedSubtitleKey != nil,
+            hasAudioOptions: !audioOptions.isEmpty,
+            hasEpisodes: !adjacentEpisodes.isEmpty,
+            hasPreviousEpisode: hasPreviousEpisode,
+            hasNextEpisode: hasNextEpisode,
+            canToggleJellyfinMode: canToggleJellyfinMode,
+            isTranscoded: item.isTranscoded,
+            fillScreen: fillScreen,
+            showPipButton: pipSupported && (pipController != nil || !landscape),
+            showAirPlay: true,
+            onClose: { closePlayer() },
+            onTogglePlay: { togglePlayback() },
+            onSeekBy: { seekBy($0) },
+            onSeek: { seek(to: $0) },
+            onToggleFullscreen: { toggleLandscapeFullscreen() },
+            onToggleFillScreen: { fillScreen.toggle() },
+            onToggleJellyfinMode: { toggleJellyfinMode() },
+            onShowEpisodes: { showingEpisodes = true },
+            onOpenPanel: { openPanel($0) },
+            onShowInfo: { showingPlaybackInfo = true },
+            onPip: {
+                if pipController?.isPictureInPictureActive == true { pipController?.stopPictureInPicture() }
+                else { pipController?.startPictureInPicture() }
+            },
+            onSwitchAdjacent: { switchAdjacent(offset: $0) },
+            onInteraction: { scheduleAutoHide() }
+        )
     }
 
     @ViewBuilder
@@ -503,7 +359,7 @@ private struct AVPlayerMobileCore: View {
                 MobileSubtitleOffsetSection(offset: $subtitleOffset) { value in setSubtitleOffset(value) }
                     .foregroundStyle(.white)
             }
-            .background(Color(white: 0.11).opacity(0.96), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .mobilePlayerGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .environment(\.colorScheme, .dark)
         case nil:
             EmptyView()
@@ -528,8 +384,9 @@ private struct AVPlayerMobileCore: View {
         } else {
             bottomBar = max(0, (size.height - size.width * 9.0 / 16.0) / 2)
         }
-        let panelHeight: CGFloat = landscape ? 60 : 206
-        let padding = chromeVisible ? max(bottomBar + 28, panelHeight + 12) : bottomBar + 28
+        let panelHeight: CGFloat = landscape ? 138 : 214
+        let floatingBottom = size.height * (landscape ? 0.14 : 0.17)
+        let padding = chromeVisible ? max(bottomBar + 28, floatingBottom + panelHeight + 10) : bottomBar + 28
         return min(padding, size.height * 0.68)
     }
 
@@ -941,7 +798,7 @@ private struct AVPlayerMobileCore: View {
     }
 
     private func toggleChrome() {
-        chromeVisible.toggle()
+        withAnimation(.smooth(duration: 0.28)) { chromeVisible.toggle() }
         if chromeVisible { scheduleAutoHide() } else { autoHideTask?.cancel() }
     }
 
@@ -951,7 +808,7 @@ private struct AVPlayerMobileCore: View {
         autoHideTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 4_500_000_000)
             guard !Task.isCancelled, chromeVisible else { return }
-            chromeVisible = false
+            withAnimation(.smooth(duration: 0.28)) { chromeVisible = false }
         }
     }
 

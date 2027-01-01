@@ -1,4 +1,5 @@
 import AVKit
+import MediaPlayer
 import OpenFuseData
 import SwiftUI
 import UIKit
@@ -122,6 +123,389 @@ enum MobilePlayerSupport {
         let normalized = SubtitleOffsetText.normalized(value)
         if normalized == 0 { UserDefaults.standard.removeObject(forKey: key) }
         else { UserDefaults.standard.set(normalized, forKey: key) }
+    }
+}
+
+extension View {
+    /// Native Liquid Glass on iOS 26+, ultra-thin material fallback on older systems.
+    @ViewBuilder
+    func mobilePlayerGlass<S: InsettableShape>(in shape: S) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular.tint(Color.black.opacity(0.22)), in: shape)
+        } else {
+            self.background(.ultraThinMaterial, in: shape)
+                .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+        }
+    }
+}
+
+/// System output volume via a hidden MPVolumeView slider (works for AVPlayer and mpv).
+@MainActor
+final class MobileSystemVolumeController {
+    static let shared = MobileSystemVolumeController()
+    private let volumeView = MPVolumeView(frame: CGRect(x: 6, y: 6, width: 44, height: 44))
+
+    private init() {
+        volumeView.alpha = 0.01
+        volumeView.isHidden = false
+        volumeView.showsVolumeSlider = true
+    }
+
+    private var slider: UISlider? {
+        attachIfNeeded()
+        func find(_ view: UIView) -> UISlider? {
+            for sub in view.subviews {
+                if let s = sub as? UISlider { return s }
+                if let found = find(sub) { return found }
+            }
+            return nil
+        }
+        return find(volumeView)
+    }
+
+    private func attachIfNeeded() {
+        guard volumeView.superview == nil || volumeView.window == nil else { return }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let window = scenes.flatMap(\.windows).first(where: { $0.isKeyWindow }) ?? scenes.flatMap(\.windows).first else { return }
+        volumeView.removeFromSuperview()
+        volumeView.frame = CGRect(x: 6, y: 6, width: 44, height: 44)
+        window.addSubview(volumeView)
+        volumeView.layoutIfNeeded()
+    }
+
+    var volume: Double {
+        Double(slider?.value ?? AVAudioSession.sharedInstance().outputVolume)
+    }
+
+    func setVolume(_ value: Double) {
+        let clamped = Float(min(max(value, 0), 1))
+        slider?.setValue(clamped, animated: false)
+    }
+}
+
+private struct MobileGestureHUD: Equatable {
+    enum Kind { case brightness, volume }
+    var kind: Kind
+    var value: Double
+}
+
+/// Landscape-only left-half brightness / right-half volume vertical swipe layer.
+/// Sits above the video and below the floating chrome so buttons and slider still win.
+struct MobileLandscapeSwipeLayer: View {
+    let size: CGSize
+    let onTap: () -> Void
+    let onActivity: () -> Void
+
+    @State private var hud: MobileGestureHUD?
+    @State private var dragStartValue: Double?
+    @State private var hudHideTask: Task<Void, Never>?
+
+    private var screen: UIScreen {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return (scenes.flatMap(\.windows).first(where: { $0.isKeyWindow }) ?? scenes.flatMap(\.windows).first)?.windowScene?.screen ?? UIScreen.main
+    }
+
+    var body: some View {
+        ZStack {
+            HStack(spacing: 0) {
+                half(isLeft: true)
+                half(isLeft: false)
+            }
+            .frame(width: size.width, height: size.height)
+
+            if let hud {
+                HStack(spacing: 12) {
+                    Image(systemName: iconName(for: hud))
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 26)
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.25))
+                            Capsule().fill(Color.white).frame(width: max(4, geo.size.width * hud.value))
+                        }
+                    }
+                    .frame(width: 110, height: 6)
+                    Text("\(Int((hud.value * 100).rounded()))%")
+                        .font(.caption.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 38, alignment: .trailing)
+                }
+                .padding(.horizontal, 18).padding(.vertical, 14)
+                .mobilePlayerGlass(in: Capsule())
+                .shadow(color: .black.opacity(0.3), radius: 16, y: 6)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(hud.kind == .brightness ? "屏幕亮度" : "音量")
+                .accessibilityValue("\(Int((hud.value * 100).rounded()))%")
+                .accessibilityIdentifier(hud.kind == .brightness ? "player-brightness-hud" : "player-volume-hud")
+                .position(x: size.width * (hud.kind == .brightness ? 0.24 : 0.76), y: size.height * 0.36)
+                .allowsHitTesting(false)
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
+        }
+        .frame(width: size.width, height: size.height)
+    }
+
+    private func half(isLeft: Bool) -> some View {
+        Color.black.opacity(0.001)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 10)
+                    .onChanged { value in updateDrag(isLeft: isLeft, translationY: value.translation.height) }
+                    .onEnded { _ in
+                        dragStartValue = nil
+                        scheduleHUDHide()
+                        onActivity()
+                    }
+            )
+            .onTapGesture(perform: onTap)
+            .accessibilityHidden(true)
+    }
+
+    private func iconName(for hud: MobileGestureHUD) -> String {
+        switch hud.kind {
+        case .brightness: return hud.value < 0.35 ? "sun.min.fill" : "sun.max.fill"
+        case .volume: return hud.value == 0 ? "speaker.slash.fill" : (hud.value < 0.45 ? "speaker.wave.1.fill" : "speaker.wave.2.fill")
+        }
+    }
+
+    private func updateDrag(isLeft: Bool, translationY: CGFloat) {
+        hudHideTask?.cancel()
+        if dragStartValue == nil {
+            dragStartValue = isLeft ? Double(screen.brightness) : MobileSystemVolumeController.shared.volume
+        }
+        let start = dragStartValue ?? 0.5
+        let next = min(1, max(0, start - Double(translationY) / Double(size.height * 0.65)))
+        if isLeft {
+            screen.brightness = CGFloat(next)
+        } else {
+            MobileSystemVolumeController.shared.setVolume(next)
+        }
+        withAnimation(.smooth(duration: 0.15)) {
+            hud = MobileGestureHUD(kind: isLeft ? .brightness : .volume, value: next)
+        }
+    }
+
+    private func scheduleHUDHide() {
+        hudHideTask?.cancel()
+        hudHideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.smooth(duration: 0.25)) { hud = nil }
+        }
+    }
+}
+
+/// Unified Infuse-style floating Liquid Glass control panel combining title/header
+/// actions, timeline and transport/track controls in one lower-middle capsule.
+struct MobileFloatingPlayerChrome: View {
+    let itemTitle: String
+    let subtitleLine: String
+    let landscape: Bool
+    let isPlaying: Bool
+    let isLandscapeFullscreen: Bool
+    let currentTime: TimeInterval
+    let duration: TimeInterval
+    @Binding var scrubPosition: Double?
+    let playbackRate: Double
+    let hasSelectedSubtitle: Bool
+    let hasAudioOptions: Bool
+    let hasEpisodes: Bool
+    let hasPreviousEpisode: Bool
+    let hasNextEpisode: Bool
+    let canToggleJellyfinMode: Bool
+    let isTranscoded: Bool
+    var fillScreen: Bool? = nil
+    var showPipButton: Bool = false
+    var showAirPlay: Bool = false
+
+    let onClose: () -> Void
+    let onTogglePlay: () -> Void
+    let onSeekBy: (TimeInterval) -> Void
+    let onSeek: (TimeInterval) -> Void
+    let onToggleFullscreen: () -> Void
+    let onToggleFillScreen: () -> Void
+    let onToggleJellyfinMode: () -> Void
+    let onShowEpisodes: () -> Void
+    let onOpenPanel: (MobilePlayerPanelKind) -> Void
+    let onShowInfo: () -> Void
+    let onPip: () -> Void
+    let onSwitchAdjacent: (Int) -> Void
+    let onInteraction: () -> Void
+
+    var body: some View {
+        VStack(spacing: landscape ? 6 : 8) {
+            headerRow
+            timelineRow
+            if landscape {
+                HStack(spacing: 2) {
+                    transportButtons(compact: true)
+                    Spacer(minLength: 4)
+                    trackButtons(compact: true)
+                }
+            } else {
+                HStack(spacing: 28) {
+                    if hasEpisodes {
+                        Button { onSwitchAdjacent(-1) } label: { Image(systemName: "backward.end.fill").font(.system(size: 16)) }
+                            .buttonStyle(PlayerIconButtonStyle(minimumSize: 36)).disabled(!hasPreviousEpisode).accessibilityLabel("上一集")
+                    }
+                    transportButtons(compact: false)
+                    if hasEpisodes {
+                        Button { onSwitchAdjacent(1) } label: { Image(systemName: "forward.end.fill").font(.system(size: 16)) }
+                            .buttonStyle(PlayerIconButtonStyle(minimumSize: 36)).disabled(!hasNextEpisode).accessibilityLabel("下一集")
+                    }
+                }
+                trackButtons(compact: false)
+            }
+        }
+        .padding(.horizontal, landscape ? 12 : 14)
+        .padding(.vertical, landscape ? 8 : 10)
+        .frame(maxWidth: landscape ? 740 : .infinity)
+        .modifier(MobileChromeGlassModifier(cornerRadius: landscape ? 28 : 30))
+        .shadow(color: .black.opacity(0.35), radius: 24, y: 10)
+        .environment(\.colorScheme, .dark)
+        .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottom)))
+    }
+
+    private var headerRow: some View {
+        HStack(spacing: landscape ? 8 : 6) {
+            Button(action: onClose) {
+                Image(systemName: "xmark").font(.body.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(Color.white.opacity(0.12), in: Circle())
+            }
+            .accessibilityLabel("关闭播放器")
+            .accessibilityIdentifier("player-close-button")
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(itemTitle).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                if !subtitleLine.isEmpty {
+                    Text(subtitleLine).font(.caption2).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
+                }
+            }
+            .frame(maxWidth: landscape ? 200 : .infinity, alignment: .leading)
+
+            if landscape { Spacer(minLength: 4) }
+
+            Button(action: onToggleFullscreen) {
+                Image(systemName: isLandscapeFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                    .font(.body.weight(.semibold))
+            }
+            .buttonStyle(PlayerIconButtonStyle(minimumSize: 34))
+            .accessibilityLabel(isLandscapeFullscreen ? "退出全屏" : "全屏播放")
+            .accessibilityIdentifier("player-fullscreen-button")
+            .accessibilityValue(isLandscapeFullscreen ? "landscape-fullscreen" : "normal")
+
+            if showPipButton {
+                Button(action: onPip) { Image(systemName: "pip.enter").font(.body) }
+                    .buttonStyle(PlayerIconButtonStyle(minimumSize: 34))
+                    .accessibilityLabel("画中画")
+            }
+            if showAirPlay {
+                MobileAirPlayButton().frame(width: 32, height: 34)
+            }
+            Button(action: onShowInfo) { Image(systemName: "info.circle").font(.body) }
+                .buttonStyle(PlayerIconButtonStyle(minimumSize: 34))
+                .accessibilityLabel("播放信息")
+        }
+    }
+
+    private var timelineRow: some View {
+        HStack(spacing: 8) {
+            Text(MobilePlayerSupport.timecode(scrubPosition ?? currentTime))
+                .font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.9))
+                .frame(width: 40)
+            Slider(
+                value: Binding(get: { scrubPosition ?? (duration > 0 ? min(currentTime, duration) : 0) }, set: { scrubPosition = $0 }),
+                in: 0...max(duration, 0.1),
+                onEditingChanged: { editing in
+                    if !editing, let target = scrubPosition { onSeek(target); scrubPosition = nil }
+                    onInteraction()
+                }
+            )
+            .tint(.white)
+            .frame(minWidth: 50, maxWidth: .infinity)
+            .accessibilityLabel("播放进度")
+            Text(MobilePlayerSupport.timecode(duration))
+                .font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
+                .frame(width: 40)
+        }
+    }
+
+    private func transportButtons(compact: Bool) -> some View {
+        HStack(spacing: compact ? 2 : 22) {
+            Button { onSeekBy(-10) } label: { Image(systemName: "gobackward.10").font(.system(size: compact ? 16 : 20)) }
+                .buttonStyle(PlayerIconButtonStyle(minimumSize: compact ? 34 : 40)).accessibilityLabel("快退 10 秒")
+            Button(action: onTogglePlay) {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: compact ? 15 : 22, weight: .bold))
+                    .frame(width: compact ? 36 : 48, height: compact ? 36 : 48)
+                    .background(.white, in: Circle()).foregroundStyle(.black)
+            }
+            .accessibilityLabel(isPlaying ? "暂停" : "播放")
+            Button { onSeekBy(10) } label: { Image(systemName: "goforward.10").font(.system(size: compact ? 16 : 20)) }
+                .buttonStyle(PlayerIconButtonStyle(minimumSize: compact ? 34 : 40)).accessibilityLabel("快进 10 秒")
+        }
+    }
+
+    private func trackButtons(compact: Bool) -> some View {
+        HStack(spacing: compact ? 2 : 0) {
+            if hasEpisodes {
+                Button(action: onShowEpisodes) { Image(systemName: "list.bullet").font(.body) }
+                    .buttonStyle(PlayerIconButtonStyle(minimumSize: 34)).accessibilityLabel("选集")
+                if !compact { Spacer(minLength: 0) }
+            }
+            Button { onOpenPanel(.subtitles) } label: {
+                Image(systemName: hasSelectedSubtitle ? "captions.bubble.fill" : "captions.bubble").font(.body)
+            }
+            .buttonStyle(PlayerIconButtonStyle(minimumSize: 34))
+            .accessibilityLabel("字幕")
+            .accessibilityIdentifier("player-subtitle-button")
+            if !compact { Spacer(minLength: 0) }
+            if hasAudioOptions {
+                Button { onOpenPanel(.audio) } label: { Image(systemName: "waveform").font(.body) }
+                    .buttonStyle(PlayerIconButtonStyle(minimumSize: 34)).accessibilityLabel("音轨")
+                if !compact { Spacer(minLength: 0) }
+            }
+            Button { onOpenPanel(.speed) } label: {
+                Text(MobilePlayerSupport.speedText(playbackRate)).font(.subheadline.weight(.semibold))
+            }
+            .buttonStyle(PlayerIconButtonStyle(minimumSize: 34)).accessibilityLabel("倍速")
+            if !compact { Spacer(minLength: 0) }
+            Button { onOpenPanel(.timing) } label: { Image(systemName: "timer").font(.body) }
+                .buttonStyle(PlayerIconButtonStyle(minimumSize: 34)).accessibilityLabel("字幕同步")
+            if !compact { Spacer(minLength: 0) }
+            Menu {
+                if let fillScreen {
+                    Button(fillScreen ? "适应画面（不裁切）" : "填满屏幕", action: onToggleFillScreen)
+                }
+                if canToggleJellyfinMode {
+                    Button(isTranscoded ? "切换为原画直连" : "切换为服务器转码", action: onToggleJellyfinMode)
+                }
+                Button("播放信息", action: onShowInfo)
+            } label: { Image(systemName: "ellipsis").font(.body.weight(.semibold)) }
+                .frame(width: 34, height: 34)
+                .foregroundStyle(.white)
+                .accessibilityLabel("更多播放设置")
+        }
+        .frame(maxWidth: compact ? nil : .infinity)
+    }
+}
+
+private struct MobileChromeGlassModifier: ViewModifier {
+    let cornerRadius: CGFloat
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 16) {
+                content.glassEffect(.regular.tint(Color.black.opacity(0.22)), in: shape)
+            }
+        } else {
+            content
+                .background(.ultraThinMaterial, in: shape)
+                .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+        }
     }
 }
 
@@ -331,8 +715,7 @@ struct MobileTrackOverlayCard: View {
                 .padding(.horizontal, 8).padding(.bottom, 10)
             }
         }
-        .background(Color(white: 0.11).opacity(0.96), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+        .mobilePlayerGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .shadow(color: .black.opacity(0.45), radius: 20, y: 8)
         .environment(\.colorScheme, .dark)
     }
