@@ -12,10 +12,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-BUNDLE_ID="${OPENFUSE_BUNDLE_ID:-com.openfuse.mobile}"
+DEFAULT_BUNDLE_ID="com.openfuse.mobile"
+BUNDLE_ID="${OPENFUSE_BUNDLE_ID:-$DEFAULT_BUNDLE_ID}"
 CONFIG="Release"
 DERIVED="build/mobile-device"
 DEVICE_ARG=""
+TEAM_ARG=""
 TEAM="${OPENFUSE_DEVELOPMENT_TEAM:-}"
 LAUNCH=1
 LIST_ONLY=0
@@ -27,7 +29,7 @@ usage() {
 while [ $# -gt 0 ]; do
   case "$1" in
     --device) DEVICE_ARG="${2:-}"; shift 2 ;;
-    --team) TEAM="${2:-}"; shift 2 ;;
+    --team) TEAM_ARG="${2:-}"; shift 2 ;;
     --bundle-id) BUNDLE_ID="${2:-}"; shift 2 ;;
     --configuration) CONFIG="${2:-}"; shift 2 ;;
     --derived) DERIVED="${2:-}"; shift 2 ;;
@@ -45,6 +47,8 @@ fail() { echo "error: $*" >&2; exit 1; }
 xcode-select -p >/dev/null 2>&1 || fail "Xcode 未安装或未选中：先安装 Xcode，再运行 sudo xcode-select -s /Applications/Xcode.app"
 command -v xcodebuild >/dev/null 2>&1 || fail "找不到 xcodebuild"
 command -v xcrun >/dev/null 2>&1 || fail "找不到 xcrun"
+command -v openssl >/dev/null 2>&1 || fail "找不到 openssl"
+command -v python3 >/dev/null 2>&1 || fail "找不到 python3（请确认已安装 Xcode Command Line Tools）"
 xcrun devicectl --version >/dev/null 2>&1 || fail "devicectl 不可用：需要 Xcode 15 及以上"
 if ! command -v xcodegen >/dev/null 2>&1; then
   fail "缺少 XcodeGen：brew install xcodegen"
@@ -53,30 +57,72 @@ fi
 # --- connected iPhone / iPad ---------------------------------------------
 
 DEVICES_RAW=$(mktemp "${TMPDIR:-/tmp}/openfuse-devices.XXXXXX")
-trap 'rm -f "$DEVICES_RAW"' EXIT
+DEVICES_JSON="$DEVICES_RAW.json"
+trap 'rm -f "$DEVICES_RAW" "$DEVICES_RAW.ios" "$DEVICES_RAW.offline" "$DEVICES_JSON"' EXIT
 xcrun xctrace list devices >"$DEVICES_RAW" 2>/dev/null || true
 
-# Real devices live in the "== Devices ==" section; keep iPhone/iPad lines only.
+# Real online devices live in the "== Devices ==" section; keep iPhone/iPad only.
 awk '
-  /^== Devices ==/ {section="devices"; next}
-  /^== Simulators ==/ {section="sim"; next}
+  /^== .* ==/ {section=($0=="== Devices ==")?"devices":"other"; next}
   section=="devices" && ($0 ~ /iPhone/ || $0 ~ /iPad/) {print}
 ' "$DEVICES_RAW" > "$DEVICES_RAW.ios"
+awk '
+  /^== .* ==/ {section=($0=="== Devices Offline ==")?"offline":"other"; next}
+  section=="offline" && ($0 ~ /iPhone/ || $0 ~ /iPad/) {print}
+' "$DEVICES_RAW" > "$DEVICES_RAW.offline"
+
+# Fallback to devicectl when xctrace sees no phones; exclude simulators, watches, etc.
+if ! grep -q . "$DEVICES_RAW.ios" 2>/dev/null; then
+  if xcrun devicectl list devices --json-output "$DEVICES_JSON" >/dev/null 2>&1; then
+    python3 - "$DEVICES_JSON" >> "$DEVICES_RAW.ios" <<'PY'
+import json, re, sys
+try:
+    with open(sys.argv[1]) as f:
+        data = json.load(f)
+except Exception:
+    sys.exit(0)
+for dev in (data.get("result") or {}).get("devices") or []:
+    hw = dev.get("hardwareProperties") or (dev.get("properties") or {}).get("hardware") or {}
+    pt = hw.get("productType") or ""
+    if hw.get("deviceType") not in ("iPhone", "iPad") and not re.match(r"^(iPhone|iPad)\d+,\d+$", pt):
+        continue
+    if not re.match(r"^(iPhone|iPad)\d+,\d+$", pt):
+        continue
+    if hw.get("reality") == "simulated" or hw.get("fidelity") == "simulated" or dev.get("visibilityClass") == "simulators":
+        continue
+    dp = dev.get("deviceProperties") or {}
+    name = dp.get("name") or hw.get("marketingName") or "iPhone"
+    ver = dp.get("osVersion") or dp.get("version") or ""
+    udid = hw.get("udid") or dev.get("identifier") or ""
+    if not udid:
+        continue
+    print(f"{name} ({ver}) ({udid})" if ver else f"{name} ({udid})")
+PY
+  fi
+fi
 
 # bash 3.2 (system bash) has no mapfile: keep the list in a file and index it.
 IOS_COUNT=$(grep -c . "$DEVICES_RAW.ios" 2>/dev/null || true)
 [ -n "$IOS_COUNT" ] || IOS_COUNT=0
 ios_line() { sed -n "${1}p" "$DEVICES_RAW.ios"; }
+print_usb_guidance() {
+  echo "USB 连接准备步骤（每台设备一次）："
+  echo "  1. 用数据线（非纯充电线）连接 iPhone/iPad 与 Mac，解锁设备并点「信任此电脑」，输入锁屏密码。"
+  echo "  2. 设置 → 隐私与安全性 → 开发者模式 → 打开，然后按提示重启设备。"
+  echo "  3. Xcode → Settings… → Accounts 登录免费 Apple 账户并添加 Apple Development 证书。"
+  echo "  4. 首次安装后在 设置 → 通用 → VPN与设备管理 中信任你的开发者证书。"
+  echo "排查命令：xcrun devicectl list devices"
+}
 if [ "$IOS_COUNT" -eq 0 ]; then
   echo "没有检测到已连接的 iPhone / iPad。"
+  if grep -q . "$DEVICES_RAW.offline" 2>/dev/null; then
+    echo "注意：以下设备当前离线，请解锁设备、插紧数据线并在设备上信任这台 Mac："
+    sed 's/^/  /' "$DEVICES_RAW.offline"
+  fi
   echo
-  echo "插线前请先在设备上完成（每台一次）："
-  echo "  1. 用数据线连接 Mac，在 iPhone/iPad 上点“信任此电脑”，输入设备密码。"
-  echo "  2. 设置 → 隐私与安全性 → 开发者模式 → 打开，然后重启设备。"
-  echo "  3. Xcode → Settings → Accounts 用免费 Apple 账户登录，选中 Personal Team。"
-  echo "  4. 首次安装后在 设置 → 通用 → VPN与设备管理 中信任你的开发者证书。"
+  print_usb_guidance
   echo
-  echo "插好设备后重新运行：Scripts/install-openfuse-ios.sh"
+  echo "插好并解锁设备后重新运行：bash Scripts/install-openfuse-ios.sh"
   [ "$LIST_ONLY" = "1" ] && exit 0
   exit 3
 fi
@@ -106,7 +152,14 @@ if [ -n "$DEVICE_ARG" ]; then
     if printf '%s' "$line" | grep -qiF "$DEVICE_ARG"; then SELECTED_LINE="$line"; break; fi
     i=$((i + 1))
   done
-  [ -n "$SELECTED_LINE" ] || fail "没有找到匹配“$DEVICE_ARG”的设备；用 --list 查看已连接设备。"
+  if [ -z "$SELECTED_LINE" ]; then
+    echo "error: 没有找到在线设备“$DEVICE_ARG”。" >&2
+    if printf '%s' "$DEVICE_ARG" | grep -q . && grep -qiF "$DEVICE_ARG" "$DEVICES_RAW.offline" 2>/dev/null; then
+      echo "warning: 该设备当前在 xctrace 中显示离线，请解锁屏幕、插紧数据线并在设备上信任这台 Mac。" >&2
+    fi
+    echo "请先解锁设备并信任此电脑，再用 --list 查看已连接设备。" >&2
+    exit 3
+  fi
 elif [ "$IOS_COUNT" -eq 1 ]; then
   SELECTED_LINE=$(ios_line 1)
 else
@@ -125,23 +178,51 @@ fi
 UDID=$(printf '%s' "$SELECTED_LINE" | sed -nE 's/.*\(([0-9A-Fa-f-]{8,})\)$/\1/p')
 DEVICE_NAME=$(printf '%s' "$SELECTED_LINE" | sed -E 's/ \([0-9A-Fa-f-]{8,}\)$//' | sed -E 's/ \([0-9.]+\)$//')
 [ -n "$UDID" ] || fail "无法解析设备 UDID：$SELECTED_LINE"
+if grep -qF "$UDID" "$DEVICES_RAW.offline" 2>/dev/null; then
+  echo "warning: 设备 $DEVICE_NAME 在 xctrace 中显示离线；请解锁屏幕、插紧 USB 数据线并点「信任此电脑」。" >&2
+fi
 
 # --- signing identity / team ---------------------------------------------
 
-if [ -z "$TEAM" ]; then
-  TEAM=$(security find-identity -v -p codesigning 2>/dev/null \
-    | grep -E "Apple Development" | head -1 \
-    | sed -nE 's/.*\(([A-Z0-9]{10})\).*/\1/p')
+if [ -n "$TEAM_ARG" ]; then
+  TEAM="$TEAM_ARG"
+elif [ -z "$TEAM" ]; then
+  # The value in parentheses in the certificate common name is the certificate
+  # identifier, not the Team ID. The team is the certificate's OU.
+  TEAM=$(security find-certificate -c "Apple Development" -p 2>/dev/null \
+    | openssl x509 -noout -subject 2>/dev/null \
+    | grep -oE 'OU[[:space:]]*=[[:space:]]*[A-Z0-9]{10}' | head -1 \
+    | sed -E 's/.*=[[:space:]]*//')
 fi
 if [ -z "$TEAM" ]; then
-  cat >&2 <<'MSG'
-error: 没有找到 Apple Development 签名身份（免费 Personal Team）。
+  # Fall back to the first teamID Xcode stored in its Accounts preferences.
+  TEAM=$(python3 - <<'PY'
+import os, plistlib
+path = os.path.expanduser("~/Library/Preferences/com.apple.dt.Xcode.plist")
+try:
+    with open(path, "rb") as f:
+        data = plistlib.load(f)
+except Exception:
+    data = {}
+for teams in (data.get("IDEProvisioningTeamByIdentifier") or {}).values():
+    for team in teams or []:
+        tid = (team or {}).get("teamID")
+        if tid:
+            print(tid)
+            raise SystemExit(0)
+PY
+)
+fi
+if ! [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]]; then
+  cat >&2 <<MSG
+error: 无法确定有效的 10 位 Team ID（当前解析值：“${TEAM:-空}”）。
 
-请在 Xcode 里完成一次（只需要一次）：
-  1. Xcode → Settings… → Accounts → “+” → Apple ID，登录你的免费 Apple 账户。
-  2. 选中刚添加的 Apple ID，点 “Manage Certificates…” → “+” → Apple Development。
-  3. Xcode → Settings… → Accounts 里能看到 “Personal Team (团队 ID)”。
-然后重新运行本脚本；也可以用 --team <团队ID> 手动指定。
+请按以下顺序处理：
+  1. 优先手动指定：bash Scripts/install-openfuse-ios.sh --team 你的10位TeamID
+  2. 若尚未生成 Apple Development 证书：Xcode → Settings… → Accounts → “+” 登录免费 Apple 账户，
+     选中 Personal Team → “Manage Certificates…” → “+” → Apple Development。
+  3. 自查证书 OU（括号里的 V37H5H6Z76 之类是证书编号，不是 Team ID，真正 Team ID 是 OU）：
+     security find-certificate -c "Apple Development" -p | openssl x509 -noout -subject
 MSG
   exit 4
 fi
@@ -153,7 +234,18 @@ echo "Bundle ID：$BUNDLE_ID"
 # --- build ----------------------------------------------------------------
 
 echo "[1/3] 构建（自动签名，免费 Personal Team）…"
-Scripts/build-ios.sh --device --team "$TEAM" --derived "$DERIVED" --configuration "$CONFIG" --bundle-id "$BUNDLE_ID" >/dev/null
+BUILD_LOG=$(mktemp "${TMPDIR:-/tmp}/openfuse-ios-build.XXXXXX")
+trap 'rm -f "$DEVICES_RAW" "$DEVICES_RAW.ios" "$DEVICES_RAW.offline" "$DEVICES_JSON" "$BUILD_LOG"' EXIT
+if ! Scripts/build-ios.sh --device --team "$TEAM" --derived "$DERIVED" --configuration "$CONFIG" --bundle-id "$BUNDLE_ID" >"$BUILD_LOG" 2>&1; then
+  echo "error: iPhone 构建失败。关键报错：" >&2
+  grep -E 'error:' "$BUILD_LOG" | head -30 >&2 || true
+  echo "完整日志末尾：" >&2
+  tail -30 "$BUILD_LOG" >&2
+  echo "完整构建日志保留在：$BUILD_LOG（重跑前不会自动删除时请复制）" >&2
+  trap 'rm -f "$DEVICES_RAW" "$DEVICES_RAW.ios" "$DEVICES_RAW.offline" "$DEVICES_JSON"' EXIT
+  exit 6
+fi
+rm -f "$BUILD_LOG"
 
 APP="$DERIVED/Build/Products/${CONFIG}-iphoneos/OpenFuse.app"
 [ -d "$APP" ] || fail "没有找到构建产物：$APP"
@@ -207,8 +299,15 @@ else:
 PY
 )
   echo "描述文件到期：$EXPIRY（约 ${DAYS:-?} 天）"
-  echo "免费 Personal Team 的签名 7 天到期；到期前重新运行同一条命令即可覆盖安装并续签："
-  echo "  Scripts/install-openfuse-ios.sh --device \"$DEVICE_NAME\""
 else
-  echo "未能读取描述文件到期日；免费 Personal Team 的签名 7 天到期，到期前重新运行同一条命令即可续签。"
+  echo "未能读取描述文件到期日；免费 Personal Team 的签名 7 天到期。"
 fi
+RENEW_CMD="bash Scripts/install-openfuse-ios.sh --device \"$DEVICE_NAME\""
+if [ -n "$TEAM_ARG" ]; then
+  RENEW_CMD="$RENEW_CMD --team \"$TEAM_ARG\""
+fi
+if [ "$BUNDLE_ID" != "$DEFAULT_BUNDLE_ID" ]; then
+  RENEW_CMD="$RENEW_CMD --bundle-id \"$BUNDLE_ID\""
+fi
+echo "免费 Personal Team 的签名 7 天到期；到期前插线运行以下命令即可覆盖续签（保留 App 数据与 Keychain）："
+echo "  $RENEW_CMD"

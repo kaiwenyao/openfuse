@@ -1,5 +1,6 @@
 import Foundation
 import Libmpv
+import OpenFuseData
 import UIKit
 
 struct MobileMPVTrack: Identifiable, Hashable {
@@ -25,30 +26,45 @@ struct MobileMPVTrack: Identifiable, Hashable {
 }
 
 /// libmpv engine used for containers AVPlayer cannot open (MKV on WebDAV).
-/// Rendering goes through `gpu-next` + MoltenVK into a CAMetalLayer, so ASS
-/// subtitles are rendered by libass exactly like the Mac player.
+/// All mpv handle access after creation runs on one serial queue; teardown also
+/// runs synchronously on that queue after clearing the wakeup callback, so
+/// `readEvents` and `mpv_terminate_destroy` can never race on a handle.
 @MainActor
 final class MobileMPVEngine: ObservableObject {
     @Published var position: TimeInterval = 0
     @Published var duration: TimeInterval = 0
     @Published var isPaused = false
     @Published var isReady = false
+    @Published var isBuffering = false
+    @Published var cacheSpeed: Double = 0
+    @Published var bytePosition: Int64?
+    @Published var byteSize: Int64?
     @Published var errorText: String?
     @Published var subtitleTracks: [MobileMPVTrack] = []
     @Published var audioTracks: [MobileMPVTrack] = []
     @Published var selectedSubtitleID: Int64?
     @Published var selectedAudioID: Int64?
-    /// Called when the file reaches its end (mpv `end-file`), used to load the next episode.
-    var onEndOfFile: (() -> Void)?
+    /// Called at most once per file: true = really finished, false = stream dropped.
+    var onEndFile: ((Bool) -> Void)?
 
     let metalLayer = MPVMetalLayer()
-    private(set) var mpv: OpaquePointer?
+    /// Accessed only on `queue` (except initial creation before queue use).
+    private var mpv: OpaquePointer?
+    /// MainActor mirror used to reject UI callbacks from a replaced handle.
+    private var activeUIHandle: OpaquePointer?
     private let queue = DispatchQueue(label: "openfuse.mpv", qos: .userInitiated)
     private var startAt: TimeInterval = 0
     private var didApplyStart = false
+    private var didApplyTestSeek = false
+    private var playbackSpeed: Double = 1
     private var pendingSubtitles: [(title: String, url: URL, language: String?)] = []
     private var didAddSubtitles = false
+    // Queue-isolated bookkeeping.
+    private var queueGeneration = 0
     private var didSignalEnd = false
+    private var isRemoteOnQueue = true
+    private var lastPositionOnQueue: TimeInterval = 0
+    private var lastDurationOnQueue: TimeInterval = 0
 
     init() {
         metalLayer.contentsScale = UIScreen.main.nativeScale
@@ -56,9 +72,21 @@ final class MobileMPVEngine: ObservableObject {
         metalLayer.backgroundColor = UIColor.black.cgColor
     }
 
+    deinit {
+        if let handle = activeUIHandle {
+            mpv_set_wakeup_callback(handle, nil, nil)
+        }
+        queue.sync {
+            if let handle = mpv {
+                mpv_terminate_destroy(handle)
+            }
+        }
+    }
+
     func start(url: URL, headers: [String: String], startAt: TimeInterval,
-               externalSubtitles: [(title: String, url: URL, language: String?)] = []) {
-        guard mpv == nil else { return }
+               externalSubtitles: [(title: String, url: URL, language: String?)] = [],
+               isRemote: Bool = true) {
+        guard activeUIHandle == nil else { return }
         self.startAt = startAt
         self.pendingSubtitles = externalSubtitles
         debugLog("start url=\(url.lastPathComponent) headers=\(headers.keys.joined(separator: ",")) subs=\(externalSubtitles.count)")
@@ -66,77 +94,91 @@ final class MobileMPVEngine: ObservableObject {
             errorText = "无法创建 mpv 实例"
             return
         }
-        mpv = handle
-        setOption("vo", "gpu-next")
-        setOption("gpu-api", "vulkan")
-        setOption("gpu-context", "moltenvk")
-        setOption("hwdec", "videotoolbox")
-        setOption("keep-open", "yes")
-        setOption("subs-match-os-language", "yes")
-        setOption("subs-fallback", "yes")
-        setOption("sub-scale-by-window", "no")
-        setOption("sub-font-size", "46")
+        setOption("vo", "gpu-next", on: handle)
+        setOption("gpu-api", "vulkan", on: handle)
+        setOption("gpu-context", "moltenvk", on: handle)
+        setOption("hwdec", "videotoolbox", on: handle)
+        setOption("keep-open", "yes", on: handle)
+        setOption("subs-match-os-language", "yes", on: handle)
+        setOption("subs-fallback", "yes", on: handle)
+        setOption("sub-scale-by-window", "no", on: handle)
+        setOption("sub-font-size", "46", on: handle)
         if let resources = Bundle.main.resourceURL?.path {
-            setOption("sub-fonts-dir", resources)
+            setOption("sub-fonts-dir", resources, on: handle)
             debugLog("fonts dir=\(resources)")
         }
-        setOption("sub-font", "Noto Sans CJK SC")
-        setOption("sub-font-provider", "fontconfig")
+        setOption("sub-font", "Noto Sans CJK SC", on: handle)
+        setOption("sub-font-provider", "fontconfig", on: handle)
         if !headers.isEmpty {
             let fields = headers.map { "\($0.key): \($0.value)" }.joined(separator: ",")
-            setOption("http-header-fields", fields)
+            setOption("http-header-fields", fields, on: handle)
         }
         var layerBits = UInt64(UInt(bitPattern: Unmanaged.passUnretained(metalLayer).toOpaque()))
-        mpv_set_option(mpv, "wid", MPV_FORMAT_INT64, &layerBits)
-        mpv_request_log_messages(mpv, "warn")
-        guard mpv_initialize(mpv) >= 0 else {
+        mpv_set_option(handle, "wid", MPV_FORMAT_INT64, &layerBits)
+        mpv_request_log_messages(handle, "warn")
+        guard mpv_initialize(handle) >= 0 else {
+            mpv_terminate_destroy(handle)
             errorText = "mpv 初始化失败"
             return
         }
-        mpv_observe_property(mpv, 0, "time-pos", MPV_FORMAT_DOUBLE)
-        mpv_observe_property(mpv, 0, "duration", MPV_FORMAT_DOUBLE)
-        mpv_observe_property(mpv, 0, "pause", MPV_FORMAT_FLAG)
-        mpv_observe_property(mpv, 0, "track-list", MPV_FORMAT_NONE)
-        mpv_observe_property(mpv, 0, "eof-reached", MPV_FORMAT_FLAG)
-        mpv_observe_property(mpv, 0, "eof-reached", MPV_FORMAT_FLAG)
-        mpv_set_wakeup_callback(mpv, { context in
+        for name in ["time-pos", "duration", "cache-speed"] {
+            mpv_observe_property(handle, 0, name, MPV_FORMAT_DOUBLE)
+        }
+        for name in ["stream-pos", "file-size"] {
+            mpv_observe_property(handle, 0, name, MPV_FORMAT_INT64)
+        }
+        for name in ["pause", "eof-reached", "paused-for-cache"] {
+            mpv_observe_property(handle, 0, name, MPV_FORMAT_FLAG)
+        }
+        mpv_observe_property(handle, 0, "track-list", MPV_FORMAT_NONE)
+        activeUIHandle = handle
+        queue.sync {
+            self.mpv = handle
+            self.queueGeneration &+= 1
+            self.didSignalEnd = false
+            self.isRemoteOnQueue = isRemote
+            self.lastPositionOnQueue = 0
+            self.lastDurationOnQueue = 0
+        }
+        mpv_set_wakeup_callback(handle, { context in
             guard let context else { return }
             let engine = Unmanaged<MobileMPVEngine>.fromOpaque(context).takeUnretainedValue()
             engine.readEvents()
         }, Unmanaged.passUnretained(self).toOpaque())
 
-        command("loadfile", [url.absoluteString, "replace"])
-        setFlag("pause", false)
-    }
-
-    deinit {
-        if let mpv {
-            mpv_terminate_destroy(mpv)
+        queue.async { [weak self] in
+            guard let self, self.mpv == handle else { return }
+            self.setDoubleOnQueue("speed", self.playbackSpeed, on: handle)
+            self.commandOnQueue("loadfile", [url.absoluteString, "replace"], on: handle)
+            self.setFlagOnQueue("pause", false, on: handle)
         }
     }
 
     // MARK: - control
 
-    /// Tears the mpv instance down and starts a new file (used by auto-advance).
     func reopen(url: URL, headers: [String: String], startAt: TimeInterval,
-                externalSubtitles: [(title: String, url: URL, language: String?)] = []) {
-        if let mpv {
-            mpv_terminate_destroy(mpv)
-            self.mpv = nil
-        }
+                externalSubtitles: [(title: String, url: URL, language: String?)] = [],
+                isRemote: Bool = true) {
+        teardownHandle()
         isReady = false
+        isBuffering = false
         position = 0
         duration = 0
+        cacheSpeed = 0
+        bytePosition = nil
+        byteSize = nil
         isPaused = false
         subtitleTracks = []
         audioTracks = []
         selectedSubtitleID = nil
         selectedAudioID = nil
+        errorText = nil
         didApplyStart = false
+        didApplyTestSeek = false
         didAddSubtitles = false
-        didSignalEnd = false
         pendingSubtitles = []
-        start(url: url, headers: headers, startAt: startAt, externalSubtitles: externalSubtitles)
+        start(url: url, headers: headers, startAt: startAt,
+              externalSubtitles: externalSubtitles, isRemote: isRemote)
     }
 
     func togglePause() { setFlag("pause", !isPaused) }
@@ -144,34 +186,71 @@ final class MobileMPVEngine: ObservableObject {
     func play() { setFlag("pause", false) }
 
     func seek(to seconds: TimeInterval) {
-        command("seek", [String(format: "%.3f", seconds), "absolute"])
-        position = seconds
+        let target = max(0, seconds.isFinite ? seconds : 0)
+        position = target
+        queue.async { [weak self] in
+            guard let self, let handle = self.mpv else { return }
+            self.commandOnQueue("seek", [String(format: "%.3f", target), "absolute"], on: handle)
+        }
+    }
+
+    func setPlaybackSpeed(_ speed: Double) {
+        guard speed.isFinite, speed > 0 else { return }
+        playbackSpeed = speed
+        setDouble("speed", speed)
+    }
+
+    /// `sub-delay` then an exact seek to the playhead so embedded text packets
+    /// around the new delay window are demuxed again.
+    func setSubtitleDelay(_ seconds: Double) {
+        guard seconds.isFinite else { return }
+        let current = max(0, position)
+        queue.async { [weak self] in
+            guard let self, let handle = self.mpv else { return }
+            self.setDoubleOnQueue("sub-delay", seconds, on: handle)
+            self.commandOnQueue("seek", [String(format: "%.3f", current), "absolute+exact"], on: handle)
+        }
+        position = current
+    }
+
+    func setSubtitleSpeed(_ factor: Double) {
+        guard factor.isFinite, factor > 0 else { return }
+        setDouble("sub-speed", factor)
     }
 
     func selectSubtitle(_ id: Int64?) {
-        var value = id ?? -1
-        mpv_set_property(mpv, "sid", MPV_FORMAT_INT64, &value)
         selectedSubtitleID = id
+        queue.async { [weak self] in
+            guard let self, let handle = self.mpv else { return }
+            var value = id ?? -1
+            mpv_set_property(handle, "sid", MPV_FORMAT_INT64, &value)
+        }
     }
 
     func selectAudio(_ id: Int64?) {
-        var value = id ?? -1
-        mpv_set_property(mpv, "aid", MPV_FORMAT_INT64, &value)
         selectedAudioID = id
-    }
-
-    private func logAudioParams() {
-        guard let mpv else { return }
-        func value(_ name: String) -> String {
-            guard let cstr = mpv_get_property_string(mpv, name) else { return "-" }
-            defer { mpv_free(cstr) }
-            return String(cString: cstr)
+        queue.async { [weak self] in
+            guard let self, let handle = self.mpv else { return }
+            var value = id ?? -1
+            mpv_set_property(handle, "aid", MPV_FORMAT_INT64, &value)
         }
-        debugLog("audio-codec=\(value("audio-codec-name")) params=\(value("audio-params")) out=\(value("audio-out-params")) ao=\(value("current-ao"))")
     }
 
-    /// Sidecar ASS files discovered next to the WebDAV video are added as
-    /// external tracks; 简体 is preferred, matching the Mac player.
+    private func teardownHandle() {
+        guard let handle = activeUIHandle else { return }
+        activeUIHandle = nil
+        mpv_set_wakeup_callback(handle, nil, nil)
+        queue.sync {
+            if self.mpv == handle {
+                self.mpv = nil
+                self.queueGeneration &+= 1
+            }
+            mpv_terminate_destroy(handle)
+        }
+    }
+
+    /// Sidecar ASS files are added as external tracks; the view restores the
+    /// saved track (or 简体 sidecar default) once track-list refreshes.
     private func addExternalSubtitlesIfNeeded() {
         guard !didAddSubtitles, !pendingSubtitles.isEmpty else { return }
         didAddSubtitles = true
@@ -180,18 +259,14 @@ final class MobileMPVEngine: ObservableObject {
             var args = [subtitle.url.absoluteString, "auto", subtitle.title]
             if let language = subtitle.language, !language.isEmpty { args.append(language) }
             command("sub-add", args)
-            debugLog("sub-add \(subtitle.title) lang=\(subtitle.language ?? "-") -> \(subtitle.url.lastPathComponent)")
         }
-        Task { @MainActor in
-            for _ in 0..<10 {
-                try? await Task.sleep(nanoseconds: 400_000_000)
-                if let simplified = subtitleTracks.first(where: { ($0.language ?? "").lowercased().hasPrefix("zh-hans") })
-                    ?? subtitleTracks.first(where: { ($0.language ?? "").lowercased().hasPrefix("zh") }) {
-                    selectSubtitle(simplified.id)
-                    return
-                }
-            }
+    }
+
+    private func logAudioParams(on handle: OpaquePointer) {
+        func value(_ name: String) -> String {
+            stringProperty(name, on: handle) ?? "-"
         }
+        debugLog("audio-codec=\(value("audio-codec-name")) params=\(value("audio-params")) out=\(value("audio-out-params")) ao=\(value("current-ao"))")
     }
 
     // MARK: - mpv plumbing
@@ -205,120 +280,225 @@ final class MobileMPVEngine: ObservableObject {
         } else { try? Data(line.utf8).write(to: url) }
     }
 
-    private func setOption(_ name: String, _ value: String) {
-        guard let mpv else { return }
-        _ = mpv_set_option_string(mpv, name, value)
+    private func setOption(_ name: String, _ value: String, on handle: OpaquePointer) {
+        mpv_set_option_string(handle, name, value)
     }
 
     private func setFlag(_ name: String, _ value: Bool) {
-        guard let mpv else { return }
-        var data: Int32 = value ? 1 : 0
-        mpv_set_property(mpv, name, MPV_FORMAT_FLAG, &data)
+        queue.async { [weak self] in
+            guard let self, let handle = self.mpv else { return }
+            self.setFlagOnQueue(name, value, on: handle)
+        }
     }
 
-    private func command(_ command: String, _ args: [String]) {
-        guard let mpv else { return }
-        var strings: [String?] = [command] + args + [nil]
-        var cargs = strings.map { $0.flatMap { UnsafePointer<CChar>(strdup($0)) } }
-        defer { for pointer in cargs where pointer != nil { free(UnsafeMutablePointer(mutating: pointer!)) } }
-        let status = mpv_command(mpv, &cargs)
-        if status < 0 {
-            debugLog("command \(command) failed: \(String(cString: mpv_error_string(status)))")
+    private func setFlagOnQueue(_ name: String, _ value: Bool, on handle: OpaquePointer) {
+        var data: Int32 = value ? 1 : 0
+        mpv_set_property(handle, name, MPV_FORMAT_FLAG, &data)
+    }
+
+    private func setDouble(_ name: String, _ value: Double) {
+        queue.async { [weak self] in
+            guard let self, let handle = self.mpv else { return }
+            self.setDoubleOnQueue(name, value, on: handle)
         }
+    }
+
+    private func setDoubleOnQueue(_ name: String, _ value: Double, on handle: OpaquePointer) {
+        var data = value
+        mpv_set_property(handle, name, MPV_FORMAT_DOUBLE, &data)
+    }
+
+    private func command(_ name: String, _ args: [String]) {
+        queue.async { [weak self] in
+            guard let self, let handle = self.mpv else { return }
+            self.commandOnQueue(name, args, on: handle)
+        }
+    }
+
+    private func commandOnQueue(_ name: String, _ args: [String], on handle: OpaquePointer) {
+        let strings: [String?] = [name] + args + [nil]
+        let cargs = strings.map { $0.flatMap { strdup($0) } }
+        defer { for pointer in cargs { free(pointer) } }
+        var mutable: [UnsafePointer<CChar>?] = cargs.map { $0.map { UnsafePointer($0) } }
+        let status = mpv_command(handle, &mutable)
+        if status < 0 {
+            debugLog("command \(name) failed: \(String(cString: mpv_error_string(status)))")
+        }
+    }
+
+    private func stringProperty(_ name: String, on handle: OpaquePointer) -> String? {
+        guard let cstr = mpv_get_property_string(handle, name) else { return nil }
+        defer { mpv_free(cstr) }
+        return String(cString: cstr)
     }
 
     private func readEvents() {
         queue.async { [weak self] in
-            guard let self, let mpv = self.mpv else { return }
-            while true {
-                guard let event = mpv_wait_event(mpv, 0), event.pointee.event_id != MPV_EVENT_NONE else { break }
-                switch event.pointee.event_id {
-                case MPV_EVENT_PROPERTY_CHANGE:
-                    let data = OpaquePointer(event.pointee.data)
-                    guard let property = UnsafePointer<mpv_event_property>(data)?.pointee,
-                          let namePointer = property.name else { continue }
-                    let name = String(cString: namePointer)
-                    self.handleProperty(name, property)
-                case MPV_EVENT_FILE_LOADED:
-                    Task { @MainActor in
-                        self.isReady = true
-                        self.addExternalSubtitlesIfNeeded()
-                        self.logAudioParams()
-                        if !self.didApplyStart, self.startAt > 1 {
-                            self.didApplyStart = true
-                            self.seek(to: self.startAt)
-                        }
-                        if let raw = ProcessInfo.processInfo.environment["OPENFUSE_TEST_MPV_SEEK"],
-                           let seconds = Double(raw), self.position < seconds {
-                            self.seek(to: seconds)
-                        }
+            guard let self, let handle = self.mpv else { return }
+            self.drainEvents(on: handle)
+        }
+    }
+
+    private func drainEvents(on handle: OpaquePointer) {
+        while self.mpv == handle, let event = mpv_wait_event(handle, 0) {
+            guard event.pointee.event_id != MPV_EVENT_NONE else { break }
+            switch event.pointee.event_id {
+            case MPV_EVENT_PROPERTY_CHANGE:
+                guard let data = event.pointee.data else { continue }
+                let property = data.assumingMemoryBound(to: mpv_event_property.self).pointee
+                guard let namePointer = property.name else { continue }
+                handleProperty(String(cString: namePointer), property, on: handle)
+            case MPV_EVENT_FILE_LOADED:
+                let startAt = self.startAt
+                let shouldApplyStart = !didApplyStart && startAt > 1
+                if shouldApplyStart { didApplyStart = true }
+                let shouldApplyTestSeek = !didApplyTestSeek
+                if shouldApplyTestSeek { didApplyTestSeek = true }
+                logAudioParams(on: handle)
+                Task { @MainActor [weak self] in
+                    guard let self, self.activeUIHandle == handle else { return }
+                    self.isReady = true
+                    self.isBuffering = false
+                    self.addExternalSubtitlesIfNeeded()
+                    if shouldApplyStart { self.seek(to: startAt) }
+                    if shouldApplyTestSeek,
+                       let raw = ProcessInfo.processInfo.environment["OPENFUSE_TEST_MPV_SEEK"],
+                       let seconds = Double(raw), self.position < seconds {
+                        self.seek(to: seconds)
                     }
-                case MPV_EVENT_END_FILE:
-                    let reason = event.pointee.data.map { UnsafePointer<mpv_event_end_file>(OpaquePointer($0))?.pointee.reason }
-                    Task { @MainActor in
-                        self.isReady = false
-                        if reason == MPV_END_FILE_REASON_EOF { self.onEndOfFile?() }
-                    }
-                case MPV_EVENT_LOG_MESSAGE:
-                    if let message = UnsafeMutablePointer<mpv_event_log_message>(OpaquePointer(event.pointee.data)) {
-                        let text = String(cString: message.pointee.text)
-                        if ProcessInfo.processInfo.environment["OPENFUSE_MPV_LOG"] == "1" {
-                            let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("mpv.log")
-                            if let handle = try? FileHandle(forWritingTo: url) {
-                                handle.seekToEndOfFile(); handle.write(Data(text.utf8)); try? handle.close()
-                            } else { try? Data(text.utf8).write(to: url) }
-                        }
-                        Task { @MainActor in
-                            if self.errorText == nil, text.lowercased().contains("error") { self.errorText = text }
-                        }
-                    }
-                default:
-                    break
                 }
+            case MPV_EVENT_END_FILE:
+                guard let data = event.pointee.data else { continue }
+                let reason = data.assumingMemoryBound(to: mpv_event_end_file.self).pointee.reason
+                if reason == MPV_END_FILE_REASON_EOF {
+                    let snapshot = endSnapshot(on: handle)
+                    let finished = PlaybackEndPolicy.verdict(isRemote: isRemoteOnQueue, end: snapshot) == .finished
+                    signalEnd(finished: finished, handle: handle)
+                } else if reason == MPV_END_FILE_REASON_ERROR {
+                    signalEnd(finished: false, handle: handle)
+                }
+            case MPV_EVENT_LOG_MESSAGE:
+                // Log lines mention "error" for non-fatal decoder warnings too;
+                // stream failure is signalled by end-file / playback policy instead.
+                if ProcessInfo.processInfo.environment["OPENFUSE_MPV_LOG"] == "1",
+                   let data = event.pointee.data {
+                    let message = data.assumingMemoryBound(to: mpv_event_log_message.self).pointee
+                    if let textPointer = message.text {
+                        let text = String(cString: textPointer)
+                        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("mpv.log")
+                        if let handle = try? FileHandle(forWritingTo: url) {
+                            handle.seekToEndOfFile(); handle.write(Data(text.utf8)); try? handle.close()
+                        } else { try? Data(text.utf8).write(to: url) }
+                    }
+                }
+            default:
+                break
             }
         }
     }
 
-    private func handleProperty(_ name: String, _ property: mpv_event_property) {
+    private func signalEnd(finished: Bool, handle: OpaquePointer) {
+        guard !didSignalEnd else { return }
+        didSignalEnd = true
+        Task { @MainActor [weak self] in
+            guard let self, self.activeUIHandle == handle else { return }
+            self.isBuffering = false
+            self.onEndFile?(finished)
+        }
+    }
+
+    private func endSnapshot(on handle: OpaquePointer) -> PlaybackEndSnapshot {
+        PlaybackEndSnapshot(
+            position: stringProperty("time-pos", on: handle).flatMap(Double.init) ?? lastPositionOnQueue,
+            duration: stringProperty("duration", on: handle).flatMap(Double.init) ?? lastDurationOnQueue,
+            bytePosition: stringProperty("stream-pos", on: handle).flatMap(Int64.init),
+            byteSize: stringProperty("file-size", on: handle).flatMap(Int64.init),
+            fileFormat: stringProperty("file-format", on: handle)
+        )
+    }
+
+    private func handleProperty(_ name: String, _ property: mpv_event_property, on handle: OpaquePointer) {
         switch name {
         case "time-pos":
             guard property.format == MPV_FORMAT_DOUBLE, let data = property.data else { return }
             let value = data.assumingMemoryBound(to: Double.self).pointee
-            Task { @MainActor in self.position = value }
+            lastPositionOnQueue = value
+            Task { @MainActor [weak self] in
+                guard let self, self.activeUIHandle == handle else { return }
+                self.position = value
+            }
         case "duration":
             guard property.format == MPV_FORMAT_DOUBLE, let data = property.data else { return }
             let value = data.assumingMemoryBound(to: Double.self).pointee
-            Task { @MainActor in self.duration = value }
+            lastDurationOnQueue = value
+            Task { @MainActor [weak self] in
+                guard let self, self.activeUIHandle == handle else { return }
+                self.duration = value
+            }
         case "pause":
             guard property.format == MPV_FORMAT_FLAG, let data = property.data else { return }
             let value = data.assumingMemoryBound(to: Int32.self).pointee != 0
-            Task { @MainActor in self.isPaused = value }
-        case "eof-reached":
-            guard property.format == MPV_FORMAT_FLAG, let data = property.data else { return }
-            let reached = data.assumingMemoryBound(to: Int32.self).pointee != 0
-            if reached {
-                Task { @MainActor in
-                    guard !self.didSignalEnd else { return }
-                    self.didSignalEnd = true
-                    self.onEndOfFile?()
-                }
+            Task { @MainActor [weak self] in
+                guard let self, self.activeUIHandle == handle else { return }
+                self.isPaused = value
             }
-        case "track-list":
-            refreshTracks()
-        case "eof-reached":
+        case "cache-speed":
+            let value: Double
+            if property.format == MPV_FORMAT_DOUBLE, let data = property.data {
+                value = data.assumingMemoryBound(to: Double.self).pointee
+            } else if property.format == MPV_FORMAT_INT64, let data = property.data {
+                value = Double(data.assumingMemoryBound(to: Int64.self).pointee)
+            } else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.activeUIHandle == handle else { return }
+                self.cacheSpeed = max(0, value)
+            }
+        case "stream-pos":
+            guard let value = int64Value(property) else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.activeUIHandle == handle else { return }
+                self.bytePosition = value
+            }
+        case "file-size":
+            guard let value = int64Value(property) else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.activeUIHandle == handle else { return }
+                self.byteSize = value
+            }
+        case "paused-for-cache":
             guard property.format == MPV_FORMAT_FLAG, let data = property.data else { return }
-            let reached = data.assumingMemoryBound(to: Int32.self).pointee != 0
-            if reached { Task { @MainActor in self.isReady = false } }
+            let value = data.assumingMemoryBound(to: Int32.self).pointee != 0
+            Task { @MainActor [weak self] in
+                guard let self, self.activeUIHandle == handle else { return }
+                self.isBuffering = value
+            }
+        case "eof-reached":
+            guard property.format == MPV_FORMAT_FLAG, let data = property.data,
+                  data.assumingMemoryBound(to: Int32.self).pointee != 0 else { return }
+            let snapshot = endSnapshot(on: handle)
+            let finished = PlaybackEndPolicy.verdict(isRemote: isRemoteOnQueue, end: snapshot) == .finished
+            signalEnd(finished: finished, handle: handle)
+        case "track-list":
+            refreshTracks(on: handle)
         default:
             break
         }
     }
 
-    private func refreshTracks() {
-        guard let mpv, let json = mpv_get_property_string(mpv, "track-list") else { return }
-        defer { mpv_free(json) }
+    private func int64Value(_ property: mpv_event_property) -> Int64? {
+        if property.format == MPV_FORMAT_INT64, let data = property.data {
+            return data.assumingMemoryBound(to: Int64.self).pointee
+        }
+        if property.format == MPV_FORMAT_DOUBLE, let data = property.data {
+            return Int64(data.assumingMemoryBound(to: Double.self).pointee)
+        }
+        return nil
+    }
+
+    private func refreshTracks(on handle: OpaquePointer) {
+        guard let json = stringProperty("track-list", on: handle) else { return }
         struct TrackList: Decodable { let id: Int64; let type: String; let lang: String?; let title: String?; let external: Bool?; let selected: Bool? }
-        guard let data = String(cString: json).data(using: .utf8),
+        guard let data = json.data(using: .utf8),
               let tracks = try? JSONDecoder().decode([TrackList].self, from: data) else { return }
         let subtitles = tracks.filter { $0.type == "sub" }.map {
             MobileMPVTrack(id: $0.id, type: $0.type, language: $0.lang, title: $0.title, external: $0.external ?? false)
@@ -329,7 +509,8 @@ final class MobileMPVEngine: ObservableObject {
         let selectedSub = tracks.first { $0.type == "sub" && ($0.selected ?? false) }?.id
         let selectedAudio = tracks.first { $0.type == "audio" && ($0.selected ?? false) }?.id
         debugLog("tracks sub=\(subtitles.count) audio=\(audio.count) selSub=\(String(describing: selectedSub))")
-        Task { @MainActor in
+        Task { @MainActor [weak self] in
+            guard let self, self.activeUIHandle == handle else { return }
             self.subtitleTracks = subtitles
             self.audioTracks = audio
             self.selectedSubtitleID = selectedSub

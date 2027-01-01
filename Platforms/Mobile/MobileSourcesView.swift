@@ -3,137 +3,223 @@ import SwiftUI
 
 struct MobileSourcesView: View {
     @EnvironmentObject private var model: MobileLibraryModel
-    @Environment(\.dismiss) private var dismiss
     @State private var addKind: SourceKind?
     @State private var errorText: String?
     @State private var browsing: WebDAVSource?
+    @State private var jellyfinBrowsing: JellyfinSource?
     @State private var pendingBrowse: WebDAVSource?
+    @State private var passwordTarget: WebDAVSource?
+    @State private var switchTarget: JellyfinSource?
+    @State private var webdavRemoval: WebDAVSource?
+    @State private var jellyfinRemoval: JellyfinSource?
 
     enum SourceKind: String, Identifiable {
         case webdav
         case jellyfin
+        case emby
+
         var id: String { rawValue }
-        var title: String { self == .webdav ? "WebDAV / OpenList" : "Jellyfin" }
+        var title: String {
+            switch self {
+            case .webdav: return "WebDAV"
+            case .jellyfin: return "Jellyfin"
+            case .emby: return "Emby"
+            }
+        }
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("WebDAV / OpenList") {
-                    if model.webdavSources.isEmpty {
-                        Text("尚未添加。支持 Basic Auth 的 WebDAV 目录。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(model.webdavSources) { source in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Button {
-                                browsing = source
-                            } label: {
-                                HStack(alignment: .top) {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(source.name).font(.headline)
-                                        Text(source.baseURL.absoluteString)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer(minLength: 8)
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.tertiary)
-                                        .padding(.top, 4)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            HStack {
-                                Button("扫描") {
-                                    Task {
-                                        do { try await model.scanWebDAV(source) }
-                                        catch { errorText = error.localizedDescription }
-                                    }
-                                }
-                                .buttonStyle(.bordered)
-                                Button("删除", role: .destructive) { model.removeWebDAV(source) }
-                                    .buttonStyle(.bordered)
-                            }
-                        }
-                    }
-                    Button {
-                        addKind = .webdav
-                    } label: {
-                        Label("添加 WebDAV", systemImage: "plus")
-                    }
-                }
-
-                Section("Jellyfin") {
-                    if model.jellyfinSources.isEmpty {
-                        Text("尚未添加。输入服务器地址与独立测试账号。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(model.jellyfinSources) { source in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(source.name).font(.headline)
-                            Text(source.baseURL.absoluteString)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            HStack {
-                                Button("扫描") {
-                                    Task {
-                                        do { try await model.scanJellyfin(source) }
-                                        catch { errorText = error.localizedDescription }
-                                    }
-                                }
-                                .buttonStyle(.bordered)
-                                Button("删除", role: .destructive) { model.removeJellyfin(source) }
-                                    .buttonStyle(.bordered)
-                            }
-                        }
-                    }
-                    Button {
-                        addKind = .jellyfin
-                    } label: {
-                        Label("添加 Jellyfin", systemImage: "plus")
-                    }
-                }
-
-                Section("说明") {
-                    Text("点按 WebDAV 来源进入目录，只读取当前这一层，不会自动扫描。扫描仍由「扫描」按钮入库。凭据存入 iOS Keychain；密码/token 不写入 sources.json。WebDAV 的 MKV 由 libmpv 直放（外挂 ASS、E-AC-3 下混），MP4/MOV 与 Jellyfin HLS 走 AVPlayer。扫描整个根目录较慢，可把地址填到剧集或季目录（例如 …/电视剧/Attack on Titan (2013)/Season 03）来加快。")
+        Form {
+            Section("WebDAV / OpenList") {
+                if model.webdavSources.isEmpty {
+                    Text("尚未添加。支持 Basic Auth 的 WebDAV 目录。")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MobileTheme.secondary)
                 }
+                ForEach(model.webdavSources) { source in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(source.name).font(.headline)
+                        Text(source.baseURL.absoluteString)
+                            .font(.caption)
+                            .foregroundStyle(MobileTheme.secondary)
+                        Text(source.username)
+                            .font(.caption)
+                            .foregroundStyle(MobileTheme.secondary)
+                        HStack(spacing: 12) {
+                            Button("浏览目录") { browsing = source }
+                            Button("扫描到媒体库") {
+                                Task {
+                                    do { try await model.scanWebDAV(source) }
+                                    catch { errorText = error.localizedDescription }
+                                }
+                            }
+                        }
+                        .font(.callout)
+                        HStack(spacing: 12) {
+                            Button("更新密码…") { passwordTarget = source }
+                            Button("更新影视资料") { model.startMetadataPrefetchIfNeeded(force: true) }
+                        }
+                        .font(.callout)
+                        Button("移除来源…", role: .destructive) { webdavRemoval = source }
+                            .font(.callout)
+                    }
+                    .padding(.vertical, 2)
+                }
+                Button {
+                    addKind = .webdav
+                } label: {
+                    Label("添加 WebDAV", systemImage: "plus")
+                }
+            }
 
-                if let status = model.status {
-                    Section { Text(status).font(.footnote).foregroundStyle(.secondary) }
+            Section("Jellyfin / Emby") {
+                if model.jellyfinSources.isEmpty {
+                    Text("尚未添加 Jellyfin 或 Emby 服务器。")
+                        .font(.footnote)
+                        .foregroundStyle(MobileTheme.secondary)
                 }
-                if let errorText {
-                    Section { Text(errorText).font(.footnote).foregroundStyle(.orange) }
+                ForEach(model.jellyfinSources) { source in
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(source.name).font(.headline)
+                            Spacer(minLength: 8)
+                            Text(source.serverKind == "emby" ? "Emby" : "Jellyfin")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(MobileTheme.accent)
+                        }
+                        Text("\(source.username) · \(source.baseURL.absoluteString)")
+                            .font(.caption)
+                            .foregroundStyle(MobileTheme.secondary)
+                        HStack(spacing: 12) {
+                            Button("浏览媒体库") { jellyfinBrowsing = source }
+                            Button("扫描到媒体库") {
+                                Task {
+                                    do { try await model.scanJellyfin(source) }
+                                    catch { errorText = error.localizedDescription }
+                                }
+                            }
+                        }
+                        .font(.callout)
+                        HStack(spacing: 12) {
+                            Button("切换用户…") { switchTarget = source }
+                            Button("更新影视资料") { model.startMetadataPrefetchIfNeeded(force: true) }
+                        }
+                        .font(.callout)
+                        Button("移除…", role: .destructive) { jellyfinRemoval = source }
+                            .font(.callout)
+                    }
+                    .padding(.vertical, 2)
+                }
+                Menu {
+                    Button("添加 Jellyfin") { addKind = .jellyfin }
+                    Button("添加 Emby") { addKind = .emby }
+                } label: {
+                    Label("添加 Jellyfin / Emby", systemImage: "plus")
                 }
             }
-            .navigationTitle("媒体来源")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+
+            Section("本机文件") {
+                Text("在「文件」标签页导入的视频，或通过 Mac Finder / iOS「文件」App → 我的 iPhone → OpenFuse 拷贝的视频（已开启 UIFileSharingEnabled 文件共享），都可以在「文件」标签页扫描。")
+                    .font(.footnote)
+                    .foregroundStyle(MobileTheme.secondary)
+            }
+
+            if model.metadataStatus != nil || model.metadataFraction != nil {
+                Section("影视资料下载") {
+                    if let status = model.metadataStatus {
+                        Text(status).font(.footnote)
+                    }
+                    if let fraction = model.metadataFraction {
+                        ProgressView(value: fraction)
+                    }
+                    Button("停止下载", role: .cancel) {
+                        model.stopMetadataPrefetch()
+                    }
                 }
             }
-            .navigationDestination(item: $browsing) { source in
-                MobileWebDAVBrowserView(source: source)
-                    .environmentObject(model)
-            }
-            .onChange(of: addKind?.id) { _, _ in
-                guard addKind == nil, let source = pendingBrowse else { return }
-                pendingBrowse = nil
-                browsing = source
-            }
-            .sheet(item: $addKind) { kind in
-                MobileAddSourceForm(kind: kind) { source in
-                    pendingBrowse = source
+
+            if let status = model.status {
+                Section {
+                    Text(status)
+                        .font(.callout)
+                        .foregroundStyle(MobileTheme.secondary)
                 }
+            }
+            if let errorText {
+                Section {
+                    Text(errorText)
+                        .font(.callout)
+                        .foregroundStyle(MobileTheme.danger)
+                    Button("清除错误提示") { self.errorText = nil }
+                        .font(.footnote)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("媒体来源")
+        .navigationDestination(item: $browsing) { source in
+            MobileWebDAVBrowserView(source: source)
                 .environmentObject(model)
+        }
+        .navigationDestination(item: $jellyfinBrowsing) { source in
+            MobileJellyfinBrowserView(source: source)
+                .environmentObject(model)
+        }
+        .onChange(of: addKind?.id) { _, _ in
+            guard addKind == nil, let source = pendingBrowse else { return }
+            pendingBrowse = nil
+            browsing = source
+        }
+        .sheet(item: $addKind) { kind in
+            MobileAddSourceForm(kind: kind, onWebDAVSaved: { source in
+                pendingBrowse = source
+            })
+            .environmentObject(model)
+        }
+        .sheet(item: $passwordTarget) { source in
+            MobileWebDAVPasswordSheet(source: source)
+                .environmentObject(model)
+        }
+        .sheet(item: $switchTarget) { source in
+            MobileJellyfinSwitchSheet(source: source)
+                .environmentObject(model)
+        }
+        .confirmationDialog(
+            "移除来源？",
+            isPresented: Binding(
+                get: { webdavRemoval != nil },
+                set: { if !$0 { webdavRemoval = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: webdavRemoval
+        ) { source in
+            Button("移除来源", role: .destructive) {
+                model.removeWebDAV(source)
+                webdavRemoval = nil
             }
-            .task {
-                await startBrowseAcceptanceIfRequested()
+            Button("取消", role: .cancel) { webdavRemoval = nil }
+        } message: { _ in
+            Text("只会移除本机保存的来源、媒体库索引和 Keychain 凭据，绝不会删除服务器上的任何文件。")
+        }
+        .confirmationDialog(
+            "移除来源？",
+            isPresented: Binding(
+                get: { jellyfinRemoval != nil },
+                set: { if !$0 { jellyfinRemoval = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: jellyfinRemoval
+        ) { source in
+            Button("移除来源", role: .destructive) {
+                model.removeJellyfin(source)
+                jellyfinRemoval = nil
             }
+            Button("取消", role: .cancel) { jellyfinRemoval = nil }
+        } message: { _ in
+            Text("只会移除本机保存的来源、媒体库索引和 Keychain 凭据，绝不会删除服务器上的任何文件。")
+        }
+        .task {
+            await startBrowseAcceptanceIfRequested()
         }
     }
 
@@ -181,6 +267,105 @@ struct MobileSourcesView: View {
     }
 }
 
+private struct MobileWebDAVPasswordSheet: View {
+    @EnvironmentObject private var model: MobileLibraryModel
+    @Environment(\.dismiss) private var dismiss
+    let source: WebDAVSource
+    @State private var password = ""
+    @State private var isSaving = false
+    @State private var errorText: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("更新 \(source.name) 的密码") {
+                    SecureField("新密码", text: $password)
+                    if let errorText {
+                        Text(errorText)
+                            .font(.footnote)
+                            .foregroundStyle(MobileTheme.danger)
+                    }
+                }
+            }
+            .navigationTitle("更新密码")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isSaving ? "验证中…" : "保存") {
+                        isSaving = true
+                        errorText = nil
+                        Task {
+                            if await model.updateWebDAVPassword(source, password: password) {
+                                dismiss()
+                            } else {
+                                errorText = model.status ?? "密码验证失败"
+                            }
+                            isSaving = false
+                        }
+                    }
+                    .disabled(isSaving || password.isEmpty)
+                }
+            }
+        }
+    }
+}
+
+private struct MobileJellyfinSwitchSheet: View {
+    @EnvironmentObject private var model: MobileLibraryModel
+    @Environment(\.dismiss) private var dismiss
+    let source: JellyfinSource
+    @State private var username: String
+    @State private var password = ""
+    @State private var isSaving = false
+    @State private var errorText: String?
+
+    init(source: JellyfinSource) {
+        self.source = source
+        _username = State(initialValue: source.username)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("切换 \(source.name) 用户") {
+                    TextField("用户名", text: $username)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    SecureField("密码", text: $password)
+                    if let errorText {
+                        Text(errorText)
+                            .font(.footnote)
+                            .foregroundStyle(MobileTheme.danger)
+                    }
+                }
+            }
+            .navigationTitle("切换用户")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isSaving ? "切换中…" : "切换") {
+                        isSaving = true
+                        errorText = nil
+                        Task {
+                            if await model.switchJellyfinUser(source, username: username, password: password) != nil {
+                                dismiss()
+                            } else {
+                                errorText = model.status ?? "切换用户失败"
+                            }
+                            isSaving = false
+                        }
+                    }
+                    .disabled(isSaving || username.isEmpty || password.isEmpty)
+                }
+            }
+        }
+    }
+}
+
 private struct MobileAddSourceForm: View {
     @EnvironmentObject private var model: MobileLibraryModel
     @Environment(\.dismiss) private var dismiss
@@ -199,8 +384,9 @@ private struct MobileAddSourceForm: View {
         NavigationStack {
             Form {
                 Section(kind.title) {
-                    TextField("名称", text: $name)
+                    TextField("名称（可选）", text: $name)
                     TextField("服务器地址", text: $url)
+                        .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     TextField("用户名", text: $username)
@@ -215,19 +401,18 @@ private struct MobileAddSourceForm: View {
                 }
                 Section {
                     Text(kind == .webdav
-                         ? "地址示例：https://openlist.example.com/dav/。保存前会读取根目录以确认地址和密码，通过后直接打开该目录，不会扫描入库。子目录例如 电视剧/Attack on Titan (2013)/Season 03。"
-                         : "地址示例：https://jellyfin.example.com")
+                         ? "地址示例：https://openlist.example.com/dav/。保存前会读取根目录以确认地址和密码；通过后不会自动扫描入库，可手动点「扫描到媒体库」。子目录例如 电视剧/Attack on Titan (2013)/Season 03。"
+                         : "地址示例：https://jellyfin.example.com。验证通过后会自动扫描一次媒体库。凭据只保存在本机 iOS 钥匙串中。")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                if let errorText {
-                    Section {
+                        .foregroundStyle(MobileTheme.secondary)
+                    if let errorText {
                         Text(errorText)
                             .font(.footnote)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(MobileTheme.danger)
                     }
                 }
             }
+            .formStyle(.grouped)
             .navigationTitle("添加 \(kind.title)")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -251,14 +436,13 @@ private struct MobileAddSourceForm: View {
                                     errorText = model.status ?? "连接失败"
                                 }
                             } else {
-                                // Same rule as the WebDAV branch: a rejected
-                                // login keeps the form (and the typed password)
-                                // so the error can be read and corrected.
+                                // Keep the form and typed password open on failure.
                                 if await model.addJellyfin(
                                     name: name,
                                     urlText: url,
                                     username: username,
-                                    password: password
+                                    password: password,
+                                    serverKind: kind == .emby ? "emby" : nil
                                 ) {
                                     dismiss()
                                 } else {
@@ -268,7 +452,7 @@ private struct MobileAddSourceForm: View {
                             isSaving = false
                         }
                     }
-                    .disabled(isSaving || url.isEmpty || username.isEmpty)
+                    .disabled(isSaving || url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || username.isEmpty || (kind == .webdav && password.isEmpty))
                 }
             }
         }
