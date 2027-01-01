@@ -50,7 +50,7 @@ struct MobileSourcesView: View {
                             Button("扫描到媒体库") {
                                 Task {
                                     do { try await model.scanWebDAV(source) }
-                                    catch { errorText = error.localizedDescription }
+                                    catch { errorText = model.status ?? error.localizedDescription }
                                 }
                             }
                         }
@@ -95,7 +95,7 @@ struct MobileSourcesView: View {
                             Button("扫描到媒体库") {
                                 Task {
                                     do { try await model.scanJellyfin(source) }
-                                    catch { errorText = error.localizedDescription }
+                                    catch { errorText = model.status ?? error.localizedDescription }
                                 }
                             }
                         }
@@ -145,6 +145,17 @@ struct MobileSourcesView: View {
                         .foregroundStyle(MobileTheme.secondary)
                 }
             }
+            if let progressText = model.scanProgressText {
+                Section("扫描进度") {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text(progressText).font(.footnote).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 4)
+                        Button("取消") { model.cancelActiveScan() }.font(.footnote)
+                    }
+                }
+            }
+
             if let errorText {
                 Section {
                     Text(errorText)
@@ -318,6 +329,7 @@ private struct MobileJellyfinSwitchSheet: View {
     let source: JellyfinSource
     @State private var username: String
     @State private var password = ""
+    @State private var showPassword = false
     @State private var isSaving = false
     @State private var errorText: String?
 
@@ -333,7 +345,27 @@ private struct MobileJellyfinSwitchSheet: View {
                     TextField("用户名", text: $username)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    SecureField("密码", text: $password)
+                    HStack {
+                        Group {
+                            if showPassword {
+                                TextField("密码", text: $password)
+                            } else {
+                                SecureField("密码", text: $password)
+                            }
+                        }
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        Button {
+                            showPassword.toggle()
+                        } label: {
+                            Image(systemName: showPassword ? "eye.slash" : "eye")
+                                .foregroundStyle(.secondary)
+                                .frame(width: 32, height: 32)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(showPassword ? "隐藏密码" : "显示密码")
+                    }
                     if let errorText {
                         Text(errorText)
                             .font(.footnote)
@@ -376,6 +408,7 @@ private struct MobileAddSourceForm: View {
     @State private var url = ""
     @State private var username = ""
     @State private var password = ""
+    @State private var showPassword = false
     @State private var subpath = ""
     @State private var isSaving = false
     @State private var errorText: String?
@@ -392,7 +425,27 @@ private struct MobileAddSourceForm: View {
                     TextField("用户名", text: $username)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    SecureField("密码", text: $password)
+                                        HStack {
+                        Group {
+                            if showPassword {
+                                TextField("密码", text: $password)
+                            } else {
+                                SecureField("密码", text: $password)
+                            }
+                        }
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        Button {
+                            showPassword.toggle()
+                        } label: {
+                            Image(systemName: showPassword ? "eye.slash" : "eye")
+                                .foregroundStyle(.secondary)
+                                .frame(width: 32, height: 32)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(showPassword ? "隐藏密码" : "显示密码")
+                    }
                     if kind == .webdav {
                         TextField("子目录（可选）", text: $subpath)
                             .textInputAutocapitalization(.never)
@@ -401,7 +454,7 @@ private struct MobileAddSourceForm: View {
                 }
                 Section {
                     Text(kind == .webdav
-                         ? "地址示例：https://openlist.example.com/dav/。保存前会读取根目录以确认地址和密码；通过后不会自动扫描入库，可手动点「扫描到媒体库」。子目录例如 电视剧/Attack on Titan (2013)/Season 03。"
+                         ? "地址可填 https://… 或直接填域名（自动补 https://）；保存只验证连接，不自动整库扫描。若根目录挂着 OneDrive 等慢速云盘，建议「子目录」直接填到具体影片/剧集目录（例如 local/kaiwenyao），也可以添加后在目录页按需浏览直接播放。"
                          : "地址示例：https://jellyfin.example.com。验证通过后会自动扫描一次媒体库。凭据只保存在本机 iOS 钥匙串中。")
                         .font(.footnote)
                         .foregroundStyle(MobileTheme.secondary)

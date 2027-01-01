@@ -68,6 +68,33 @@ public struct RemoteEntry: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// Normalises server URL text typed into the mobile source form. Users often
+/// paste `host/path` without `https://`; private IPv4 hosts default to HTTP while
+/// public hostnames default to HTTPS. Explicit schemes are always preserved.
+public enum WebDAVURLInput {
+    public static func normalized(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("://") else { return trimmed }
+        let firstSegment = trimmed.split(separator: "/", maxSplits: 1).first.map(String.init) ?? trimmed
+        let host = firstSegment.split(separator: ":", maxSplits: 1).first.map(String.init) ?? firstSegment
+        let isIPv4 = !host.isEmpty && host.allSatisfy { $0.isNumber || $0 == "." }
+        if host.lowercased() == "localhost" || isIPv4 { return "http://" + trimmed }
+        return "https://" + trimmed
+    }
+
+    /// One canonical base URL so `…/dav` and `…/dav/` produce the same source ID
+    /// on retries (avoids duplicate source entries and orphaned playback records).
+    public static func canonicalBaseURL(_ url: URL) -> URL {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        if components.path.isEmpty { components.path = "/" }
+        while components.path.count > 1, components.path.hasSuffix("/") {
+            components.path.removeLast()
+        }
+        components.fragment = nil
+        return components.url ?? url
+    }
+}
+
 public enum WebDAVError: LocalizedError, Sendable {
     case invalidURL
     case unauthorized

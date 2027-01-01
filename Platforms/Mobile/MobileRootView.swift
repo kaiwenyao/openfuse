@@ -88,6 +88,7 @@ struct MobileRootView: View {
     private func startup() async {
         MPVProbe.runIfRequested()
         let env = ProcessInfo.processInfo.environment
+        await model.importWebDAVCredentialIfRequested()
         if env["OPENFUSE_SCREENSHOT_DEMO"] == "1" {
             model.seedScreenshotDemoIfNeeded()
             switch env["OPENFUSE_SCREENSHOT_SCREEN"] {

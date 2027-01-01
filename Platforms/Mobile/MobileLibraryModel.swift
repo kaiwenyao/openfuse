@@ -50,6 +50,7 @@ final class MobileLibraryModel: ObservableObject {
     @Published var metadataStatus: String?
     @Published var metadataFraction: Double?
     @Published var isWorking = false
+    @Published var scanProgressText: String?
     @Published var isPlayerPresented = false
     @Published var webdavSources: [WebDAVSource] = []
     @Published var jellyfinSources: [JellyfinSource] = []
@@ -72,6 +73,7 @@ final class MobileLibraryModel: ObservableObject {
     private var directoryMetadataCache: [String: DirectoryMetadata] = [:]
     private var directoryMatches: [String: DirectoryMatch] = [:]
     private var metadataTask: Task<Void, Never>?
+    private var activeScanToken: ScanCancellationToken?
     private var cachedEpisodesByWork: [String: [LibraryEpisode]] = [:]
     private var cachedVersionsByItem: [String: [LibraryVersion]] = [:]
     private var cachedMergedByGroupKey: [String: [MergedLibraryEpisode]] = [:]
@@ -809,14 +811,20 @@ final class MobileLibraryModel: ObservableObject {
 
     @discardableResult
     func addWebDAV(name: String, urlText: String, username: String, password: String) async -> WebDAVSource? {
-        let trimmed = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
-            status = "服务器地址需要是 http:// 或 https://"
+        let normalizedText = WebDAVURLInput.normalized(urlText)
+        guard let rawURL = URL(string: normalizedText), let scheme = rawURL.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            status = "服务器地址无效，请填写完整地址（例如 https://域名/dav）"
             return nil
         }
+        let url = WebDAVURLInput.canonicalBaseURL(rawURL)
+        let cleanUser = username.trimmingCharacters(in: .whitespacesAndNewlines)
         isWorking = true
         defer { isWorking = false }
-        let source = WebDAVSource(name: name.isEmpty ? (url.host ?? "WebDAV") : name, baseURL: url, username: username)
+        let source = WebDAVSource(
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (url.host ?? "WebDAV") : name,
+            baseURL: url, username: cleanUser
+        )
         do {
             _ = try await WebDAVClient(source: source, password: password).list(path: "")
             ephemeralPasswords[source.id] = password
@@ -825,12 +833,19 @@ final class MobileLibraryModel: ObservableObject {
             catch { keychainOK = false }
             try sourceStore.upsert(source)
             webdavSources = sourceStore.sources
-            status = keychainOK ? "已添加 \(source.name)" : "已添加 \(source.name)（钥匙串暂不可写，密码仅保留到本次会话结束）"
+            status = keychainOK ? "已添加 \(source.name)，凭据已存入 Keychain" : "已添加 \(source.name)（钥匙串暂不可写，密码仅保留到本次会话结束）"
             return source
+        } catch WebDAVError.unauthorized {
+            status = "用户名或密码不正确（用户名已自动去空格；请点密码框右侧眼睛图标核对大小写、# & ! @ 等符号，密码不要带首尾空格）"
+            return nil
         } catch {
-            status = error.localizedDescription
+            status = "WebDAV 连接失败：\(error.localizedDescription)（请求地址：\(source.normalizedBaseURL.absoluteString)）"
             return nil
         }
+    }
+
+    func cancelActiveScan() {
+        activeScanToken?.cancel()
     }
 
     func scanWebDAV(_ source: WebDAVSource) async throws {
@@ -838,27 +853,51 @@ final class MobileLibraryModel: ObservableObject {
             status = "缺少 \(source.name) 的密码，请先更新密码"
             throw WebDAVError.missingCredential(sourceName: source.name)
         }
+        if isWorking { return }
         isWorking = true
-        defer { isWorking = false }
-        let client = WebDAVClient(source: source, password: password)
+        scanProgressText = "正在扫描 \(source.name)…"
         let token = ScanCancellationToken()
-        let scanned = try await withTaskCancellationHandler {
-            try await LibraryScanner.scanWebDAV(
-                source: source, client: client,
-                posterCacheDirectory: supportDirectory.appendingPathComponent("PosterCache", isDirectory: true),
-                token: token
-            )
-        } onCancel: { token.cancel() }
-        try libraryStore.replace(source: scanned, preservingRemotePrefixes: scanned.failedPaths)
-        reload()
-        status = "WebDAV \(source.name)：\(scanned.works.count) 个作品" +
-            (scanned.failedPaths.isEmpty ? "" : "，\(scanned.failedPaths.count) 个目录失败，已保留旧条目")
-        startMetadataPrefetchIfNeeded(force: true)
+        activeScanToken = token
+        defer {
+            isWorking = false
+            scanProgressText = nil
+            if activeScanToken === token { activeScanToken = nil }
+        }
+        let client = WebDAVClient(source: source, password: password)
+        do {
+            let scanned = try await withTaskCancellationHandler {
+                try await LibraryScanner.scanWebDAV(
+                    source: source, client: client,
+                    posterCacheDirectory: supportDirectory.appendingPathComponent("PosterCache", isDirectory: true),
+                    token: token,
+                    progress: { count in
+                        Task { @MainActor [weak self] in
+                            self?.scanProgressText = "正在扫描 \(source.name)… 已读取 \(count) 项（点取消可停止）"
+                        }
+                    }
+                )
+            } onCancel: { token.cancel() }
+            try Task.checkCancellation()
+            try libraryStore.replace(source: scanned, preservingRemotePrefixes: scanned.failedPaths)
+            reload()
+            status = "WebDAV \(source.name)：\(scanned.works.count) 个作品" +
+                (scanned.failedPaths.isEmpty ? "" : "，\(scanned.failedPaths.count) 个目录失败，已保留旧条目") +
+                "（云盘根目录较慢时，下次可把地址直接填到具体影片目录）"
+            // Metadata pass reuses scanned paths; never re-walks the whole cloud root right after scanning.
+            startMetadataPrefetchIfNeeded(force: false)
+        } catch LibraryScanError.cancelled {
+            status = "WebDAV 扫描已取消，媒体库保持原样"
+        } catch is CancellationError {
+            status = "WebDAV 扫描已取消，媒体库保持原样"
+        } catch {
+            status = "WebDAV 扫描未完成：\(error.localizedDescription)。云挂载目录可能较慢，可把来源地址指到具体剧集目录或先按目录浏览播放。"
+            throw error
+        }
     }
 
     @discardableResult
     func addJellyfin(name: String, urlText: String, username: String, password: String, serverKind: String? = nil) async -> Bool {
-        guard let url = URL(string: urlText.trimmingCharacters(in: .whitespacesAndNewlines)), url.scheme != nil else {
+        guard let url = URL(string: WebDAVURLInput.normalized(urlText)), url.scheme != nil else {
             status = "服务器地址无效"
             return false
         }
@@ -866,7 +905,8 @@ final class MobileLibraryModel: ObservableObject {
         defer { isWorking = false }
         let fallback = serverKind == "emby" ? "Emby" : "Jellyfin"
         var source = JellyfinSource(
-            name: name.isEmpty ? (url.host ?? fallback) : name, baseURL: url, username: username, serverKind: serverKind
+            name: name.isEmpty ? (url.host ?? fallback) : name, baseURL: url,
+            username: username.trimmingCharacters(in: .whitespacesAndNewlines), serverKind: serverKind
         )
         do {
             let session = try await JellyfinClient.authenticate(source: source, password: password)
@@ -888,7 +928,7 @@ final class MobileLibraryModel: ObservableObject {
         isWorking = true
         defer { isWorking = false }
         var updated = source
-        updated.username = username
+        updated.username = username.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             let session = try await JellyfinClient.authenticate(source: updated, password: password)
             updated.userID = session.userID
@@ -1178,8 +1218,18 @@ final class MobileLibraryModel: ObservableObject {
             let client = WebDAVClient(source: source, password: password)
             do {
                 var snapshot = store.load(sourceID: source.id) ?? SourceIndexSnapshot()
+                if !force, !snapshot.isListed {
+                    // Never start an hours-long cloud-directory crawl just because a
+                    // source was added or rescanned. Enrich already-scanned rows;
+                    // full directory crawling runs only when explicitly requested.
+                    let known = (try? libraryStore.knownRemoteFiles(kind: "webdav", sourceID: source.id)) ?? [:]
+                    guard !known.isEmpty else { continue }
+                    snapshot.directories = Dictionary(grouping: known.keys.sorted().map {
+                        SourceIndexSnapshot.File(path: $0, name: ($0 as NSString).lastPathComponent, size: 0)
+                    }) { ($0.path as NSString).deletingLastPathComponent }
+                }
                 if force { snapshot.restartListing() }
-                if !snapshot.isListed {
+                if !snapshot.isListed, snapshot.directories.isEmpty {
                     metadataStatus = "正在读取「\(source.name)」的目录…"
                     metadataFraction = nil
                     snapshot = try await SourceIndexer.list(snapshot, reader: client, pause: pause) { partial in
@@ -1233,6 +1283,32 @@ final class MobileLibraryModel: ObservableObject {
             metadataStatus = nil
             metadataFraction = nil
         }
+    }
+
+
+    /// One-shot provisioning hook for USB installs (`devicectl launch -e`).
+    /// Writes a non-secret receipt file so the Mac can verify Keychain persistence.
+    @discardableResult
+    func importWebDAVCredentialIfRequested() async -> Bool {
+        let env = ProcessInfo.processInfo.environment
+        guard let rawURL = env["OPENFUSE_IMPORT_WEBDAV_URL"],
+              let user = env["OPENFUSE_IMPORT_WEBDAV_USER"],
+              let password = env["OPENFUSE_IMPORT_WEBDAV_PASSWORD"] else { return false }
+        let name = env["OPENFUSE_IMPORT_WEBDAV_NAME"] ?? ""
+        let receiptURL = supportDirectory.appendingPathComponent("webdav-import-receipt.json")
+        guard let source = await addWebDAV(name: name, urlText: rawURL, username: user, password: password) else {
+            let receipt: [String: Any] = ["ok": false, "status": status ?? "failed"]
+            if let data = try? JSONSerialization.data(withJSONObject: receipt) { try? data.write(to: receiptURL) }
+            return false
+        }
+        let keychainSaved = CredentialStore.load(account: source.id) == password
+        let receipt: [String: Any] = [
+            "ok": keychainSaved, "keychainSaved": keychainSaved,
+            "sourceID": source.id, "name": source.name, "baseURL": source.baseURL.absoluteString,
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: receipt) { try? data.write(to: receiptURL) }
+        status = keychainSaved ? "已添加 \(source.name)，凭据已存入 Keychain" : status
+        return keychainSaved
     }
 
     // Test-source bootstrap is kept for simulator acceptance scripts only.
