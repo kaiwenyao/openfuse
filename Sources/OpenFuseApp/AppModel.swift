@@ -3578,6 +3578,8 @@ final class PlayerModel: ObservableObject {
     /// `NSCursor.setHiddenUntilMouseMoves(true)`.
     private var cursorHidden = false
     private var resignActiveObserver: NSObjectProtocol?
+    private var menuTrackingObservers: [NSObjectProtocol] = []
+    private var trackedMenuCount = 0
     private var keyboardHoldTask: Task<Void, Never>?
     /// Last laid-out floating panel origin/size, recorded for acceptance.
     private(set) var lastPanelOrigin: CGPoint = .zero
@@ -3692,8 +3694,20 @@ final class PlayerModel: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             // `queue: .main` guarantees the main thread.
-            MainActor.assumeIsolated { self?.revealCursor() }
+            MainActor.assumeIsolated { self?.resetMenuTracking(); self?.revealCursor() }
         }
+        // An open NSMenu tracks in its own popup window: moving the pointer from
+        // the panel into it ends hover and would otherwise hide chrome, unmounting
+        // `PlayerChrome` and closing the menu before anything can be picked.
+        let notifications = NotificationCenter.default
+        menuTrackingObservers = [
+            notifications.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.noteMenuTracking(began: true) }
+            },
+            notifications.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.noteMenuTracking(began: false) }
+            },
+        ]
         PlaybackTrace.mark("player.init.end")
     }
 
@@ -4831,6 +4845,12 @@ final class PlayerModel: ObservableObject {
             NotificationCenter.default.removeObserver(resignActiveObserver)
             self.resignActiveObserver = nil
         }
+        for observer in menuTrackingObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        menuTrackingObservers = []
+        trackedMenuCount = 0
+        chromeHolds.remove("menu-tracking")
         thumbnails.shutdown()
         subtitleResyncWorkItem?.cancel()
         volumeHUDWorkItem?.cancel()
@@ -4924,6 +4944,16 @@ final class PlayerModel: ObservableObject {
             guard !Task.isCancelled else { return }
             self?.setChromeHold("keyboard", false)
         }
+    }
+
+    private func noteMenuTracking(began: Bool) {
+        trackedMenuCount = max(0, trackedMenuCount + (began ? 1 : -1))
+        setChromeHold("menu-tracking", trackedMenuCount > 0)
+    }
+
+    private func resetMenuTracking() {
+        trackedMenuCount = 0
+        setChromeHold("menu-tracking", false)
     }
 
     func setChromeHold(_ reason: String, _ held: Bool) {
