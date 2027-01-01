@@ -86,7 +86,7 @@ security find-certificate -c "Apple Development" -p | openssl x509 -noout -subje
 | 找不到 Apple Development 签名身份 / 证书数量超限 | 去 Xcode → Settings → Accounts → 选中账号 → `Manage Certificates…` 点「+」添加 `Apple Development`；若证书列表太多报上限，选中没用的旧证书删除（免费账号最多同时持有 3 个开发证书）。可用 `security find-certificate -c "Apple Development" -p \| openssl x509 -noout -subject` 检查证书。 |
 | 设备未开启开发者模式（Developer Mode） | iPhone「设置 → 隐私与安全性 → 开发者模式」打开并重启；没有该开关时先连 Mac 打开一次 Xcode。 |
 | 安装时提示设备已锁定 / Mac 弹出配对确认框 | 保持 iPhone 解锁停留在主屏幕，在 iPhone 上点「信任」；Mac 上若弹出配对/访问请求，点「允许（Allow）」并输入 Mac 开机密码。 |
-| 打开 App 提示「不受信任的开发者」 | 到 iPhone「设置 → 通用 → VPN 与设备管理」点你的 Apple ID → 「信任」，再回桌面打开 OpenFuse。 |
+| 打开 App 提示「不受信任的开发者」，或脚本第 [3/3] 步提示「自动启动暂未放行」 | App 其实已经装好了，这是首次自签的正常现象：到 iPhone「设置 → 通用 → VPN 与设备管理」点你的 Apple ID → 「信任」，再回桌面点开 OpenFuse 即可，无需重装。 |
 | 构建或安装时反复弹 Keychain / codesign 授权框 | 在钥匙串提示里点「始终允许」；若登录钥匙串已锁定，先解锁 login keychain（钥匙串访问 App 或输入 Mac 密码解锁）再重跑。 |
 | Bundle ID 已被其他团队注册 | `com.openfuse.mobile` 被别人先占了时，换自己的 Bundle ID：`bash Scripts/install-openfuse-ios.sh --bundle-id com.openfuse.mobile.myteam`，之后续签也沿用同一个。 |
 | 免费 Personal Team 提示 `maximum number of apps`（App ID 数量超限） | 免费 Apple ID 7 天内最多注册 10 个 App ID、同时最多 3 个有效应用；等旧 App 过期释放额度，或在 Xcode 里减少已装的其他自签 App 后重试。 |

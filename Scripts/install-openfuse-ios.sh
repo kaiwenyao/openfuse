@@ -153,7 +153,7 @@ if [ -n "$DEVICE_ARG" ]; then
     i=$((i + 1))
   done
   if [ -z "$SELECTED_LINE" ]; then
-    echo "error: 没有找到在线设备“$DEVICE_ARG”。" >&2
+    echo "error: 没有找到在线设备“${DEVICE_ARG}”。" >&2
     if printf '%s' "$DEVICE_ARG" | grep -q . && grep -qiF "$DEVICE_ARG" "$DEVICES_RAW.offline" 2>/dev/null; then
       echo "warning: 该设备当前在 xctrace 中显示离线，请解锁屏幕、插紧数据线并在设备上信任这台 Mac。" >&2
     fi
@@ -241,7 +241,7 @@ if ! Scripts/build-ios.sh --device --team "$TEAM" --derived "$DERIVED" --configu
   grep -E 'error:' "$BUILD_LOG" | head -30 >&2 || true
   echo "完整日志末尾：" >&2
   tail -30 "$BUILD_LOG" >&2
-  echo "完整构建日志保留在：$BUILD_LOG（重跑前不会自动删除时请复制）" >&2
+  echo "完整构建日志保留在：${BUILD_LOG}（重跑前不会自动删除时请复制）" >&2
   trap 'rm -f "$DEVICES_RAW" "$DEVICES_RAW.ios" "$DEVICES_RAW.offline" "$DEVICES_JSON"' EXIT
   exit 6
 fi
@@ -272,10 +272,17 @@ MSG
   exit 5
 fi
 
+echo "安装成功：OpenFuse 已写入 ${DEVICE_NAME}。"
 if [ "$LAUNCH" = "1" ]; then
   echo "[3/3] 启动 OpenFuse…"
-  xcrun devicectl device process launch --device "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || \
-    echo "warning: 已安装但未能自动启动；请在设备上点开 OpenFuse。首次运行若提示“不受信任的开发者”，到 设置 → 通用 → VPN与设备管理 里信任你的证书。"
+  LAUNCH_ERR=$(xcrun devicectl device process launch --device "$UDID" "$BUNDLE_ID" 2>&1 || true)
+  if [ -z "$LAUNCH_ERR" ] || printf '%s' "$LAUNCH_ERR" | grep -q 'Launched application with'; then
+    echo "OpenFuse 已在手机上启动。"
+  else
+    echo "自动启动暂未放行：首次自签安装需要先在手机上信任开发者证书。"
+    echo "请在 iPhone 上打开：设置 → 通用 → VPN 与设备管理 → 点你的 Apple ID（Apple Development）→ 点「信任」。"
+    echo "信任后直接点桌面上的 OpenFuse 图标即可，无需重新安装。"
+  fi
 else
   echo "[3/3] 已跳过启动（--no-launch）。"
 fi
@@ -298,7 +305,7 @@ else:
     print(max(0, int(delta.total_seconds() // 86400)))
 PY
 )
-  echo "描述文件到期：$EXPIRY（约 ${DAYS:-?} 天）"
+  echo "描述文件到期：${EXPIRY}（约 ${DAYS:-?} 天）"
 else
   echo "未能读取描述文件到期日；免费 Personal Team 的签名 7 天到期。"
 fi
