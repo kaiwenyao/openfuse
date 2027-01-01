@@ -838,7 +838,10 @@ struct PlayerChrome: View {
     }
 
     private var moreMenu: some View {
-        Menu {
+        // Capturing PlayerChrome makes SwiftUI refresh the open NSMenu on
+        // every playback tick, clearing its highlighted submenu. Capture only
+        // the action targets and the selection values used by each ForEach.
+        Menu { [player, info = $showInfo] in
             Menu("音量") {
                 Button("增大 5%") { player.adjustVolume(by: 5) }
                 Button("减小 5%") { player.adjustVolume(by: -5) }
@@ -846,11 +849,11 @@ struct PlayerChrome: View {
             }
             Divider()
             Menu("音轨") {
-                ForEach(player.audioTracks) { track in
+                ForEach(player.audioTracks) { [selectedAudioID = player.selectedAudioID] track in
                     Button {
                         player.selectAudio(track)
                     } label: {
-                        if player.selectedAudioID == track.id {
+                        if selectedAudioID == track.id {
                             Label("\(track.displayName) · \(track.technicalLabel)", systemImage: "checkmark")
                         } else {
                             Text("\(track.displayName) · \(track.technicalLabel)")
@@ -859,11 +862,11 @@ struct PlayerChrome: View {
                 }
             }
             Menu("播放速度") {
-                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { speed in
+                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { [currentSpeed = player.speed] speed in
                     Button {
                         player.setSpeed(speed)
                     } label: {
-                        if abs(player.speed - speed) < 0.001 {
+                        if abs(currentSpeed - speed) < 0.001 {
                             Label(String(format: "%.2fx", speed), systemImage: "checkmark")
                         } else {
                             Text(String(format: "%.2fx", speed))
@@ -885,11 +888,11 @@ struct PlayerChrome: View {
                         Text("自动选择设备")
                     }
                 }
-                ForEach(player.audioDevices) { device in
+                ForEach(player.audioDevices) { [selectedDeviceID = player.selectedAudioDeviceID] device in
                     Button {
                         player.selectAudioDevice(device.id)
                     } label: {
-                        if player.selectedAudioDeviceID == device.id {
+                        if selectedDeviceID == device.id {
                             Label("\(device.name)（\(device.outputChannels)ch）", systemImage: "checkmark")
                         } else {
                             Text("\(device.name)（\(device.outputChannels)ch）")
@@ -906,7 +909,7 @@ struct PlayerChrome: View {
             .disabled(player.folderVideos.isEmpty)
             Button {
                 player.showControlsTemporarily()
-                showInfo = true
+                info.wrappedValue = true
             } label: {
                 Label("播放信息…", systemImage: "info.circle")
             }
