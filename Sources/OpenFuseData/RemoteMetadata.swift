@@ -160,7 +160,7 @@ private struct MetadataCacheEnvelope: Codable {
     /// or in the fallback language although the sources have it.
     var incomplete: Bool?
 
-    static let current = 2
+    static let current = 3
 
     private static let hour: TimeInterval = 60 * 60
     private static let day: TimeInterval = 24 * hour
@@ -551,10 +551,9 @@ public actor RemoteMetadataService {
         kind: LibraryKind
     ) async -> TMDBMatch? {
         for candidate in candidates where !candidate.isEmpty {
-            if let year {
-                let results = await client.candidates(title: candidate, year: year, kind: kind, limit: 8)
-                if let exact = results.first(where: { $0.year == year }) { return exact }
-                if let first = results.first { return first }
+            if year != nil {
+                let results = await client.candidates(title: candidate, year: year, kind: kind, limit: 10)
+                if let match = TMDBClient.bestAutoMatch(query: candidate, year: year, candidates: results) { return match }
             }
             if let match = await client.match(title: candidate, year: year, kind: kind) {
                 return match

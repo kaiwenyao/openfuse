@@ -6,13 +6,15 @@ public struct TMDBMatch: Sendable {
     public var year: Int?
     public var overview: String?
     public var posterPath: String?
+    public var originalTitle: String?
 
-    public init(id: Int, title: String, year: Int?, overview: String?, posterPath: String?) {
+    public init(id: Int, title: String, year: Int?, overview: String?, posterPath: String?, originalTitle: String? = nil) {
         self.id = id
         self.title = title
         self.year = year
         self.overview = overview
         self.posterPath = posterPath
+        self.originalTitle = originalTitle
     }
 }
 
@@ -103,9 +105,29 @@ public actor TMDBClient {
         let key = "\(kind.rawValue)|\(title.lowercased())|\(year ?? 0)"
         if let cached = cache[key] { return cached }
         let failuresBefore = MetadataRequestContext.current?.failures ?? 0
-        let result = await searchResults(title: title, year: year, kind: kind, limit: 1).first
+        let results = await searchResults(title: title, year: year, kind: kind, limit: 10)
+        let result = Self.bestAutoMatch(query: title, year: year, candidates: results)
         if (MetadataRequestContext.current?.failures ?? 0) == failuresBefore { cache[key] = result }
         return result
+    }
+
+    /// Automatic scraping must never fall back to TMDB's popularity #1 when no
+    /// candidate's title actually matches (e.g. "你的名字" returning "请以你的名字呼唤我").
+    /// Prefer exact title/original-title key match, then year match.
+    static func bestAutoMatch(query: String, year: Int?, candidates: [TMDBMatch]) -> TMDBMatch? {
+        let queryKey = PublicMetadataService.bareTitleKey(query)
+        guard !queryKey.isEmpty else { return nil }
+        let titled = candidates.filter { item in
+            [item.title, item.originalTitle].compactMap { $0 }.contains {
+                PublicMetadataService.bareTitleKey($0) == queryKey
+            }
+        }
+        if let year {
+            return titled.first { $0.year == year }
+                ?? titled.first { $0.year.map { abs($0 - year) <= 1 } ?? false }
+                ?? titled.first
+        }
+        return titled.first
     }
 
     private func searchResults(title: String, year: Int?, kind: LibraryKind, limit: Int) async -> [TMDBMatch] {
@@ -137,7 +159,8 @@ public actor TMDBClient {
                     title: name,
                     year: Int(date.prefix(4)),
                     overview: result.overview,
-                    posterPath: result.posterPath
+                    posterPath: result.posterPath,
+                    originalTitle: (kind == .movie ? result.originalTitle : result.originalName) ?? result.originalTitle ?? result.originalName
                 )
             }
         } catch {
@@ -155,6 +178,8 @@ private struct TMDBResult: Codable {
     var id: Int
     var title: String?
     var name: String?
+    var originalTitle: String?
+    var originalName: String?
     var overview: String?
     var posterPath: String?
     var releaseDate: String?
@@ -162,6 +187,8 @@ private struct TMDBResult: Codable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, name, overview
+        case originalTitle = "original_title"
+        case originalName = "original_name"
         case posterPath = "poster_path"
         case releaseDate = "release_date"
         case firstAirDate = "first_air_date"

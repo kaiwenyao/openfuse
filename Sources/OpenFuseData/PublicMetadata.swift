@@ -262,11 +262,19 @@ public actor PublicMetadataService: PublicMetadataProviding {
             }
             return values
         }
-        guard var summary = await wikipediaSummary(queries: queries, preferredLanguages: language.wikipedia) else {
-            return nil
+        var picked: (WikipediaSummary, (isFilm: Bool, year: Int?, sitelinks: [String: String]))?
+        outer: for lang in language.wikipedia {
+            for query in queries {
+                guard let candidate = await lookupSummary(query: query, language: lang) else { continue }
+                if let year, let summaryYear = candidate.year, abs(summaryYear - year) > 1 { continue }
+                let candidateVerified = await wikidataVerifyMovie(candidate.wikibaseItem, year: year)
+                if let year, let verifiedYear = candidateVerified.year, abs(verifiedYear - year) > 1 { continue }
+                guard candidateVerified.isFilm || Self.looksLikeFilm(candidate) else { continue }
+                picked = (candidate, candidateVerified)
+                break outer
+            }
         }
-        let verified = await wikidataVerifyMovie(summary.wikibaseItem, year: year)
-        if !verified.isFilm, !Self.looksLikeFilm(summary) { return nil }
+        guard var (summary, verified) = picked else { return nil }
         if let verifiedYear = verified.year, summary.year == nil {
             summary.year = verifiedYear
         }
@@ -686,17 +694,22 @@ public actor PublicMetadataService: PublicMetadataProviding {
     private func wikipediaSummary(queries: [String], preferredLanguages: [String]) async -> WikipediaSummary? {
         for language in preferredLanguages {
             for query in queries {
-                let key = "\(language)|\(query)"
-                if let cached = wikiCache[key] { if let cached { return cached } else { continue } }
-                let failuresBefore = failureMarker
-                if let summary = await searchWikipedia(query: query, language: language) {
-                    wikiCache[key] = summary
-                    return summary
-                }
-                // Only a real "nothing found" is remembered, never an outage.
-                if failureMarker == failuresBefore { wikiCache[key] = WikipediaSummary?.none }
+                if let summary = await lookupSummary(query: query, language: language) { return summary }
             }
         }
+        return nil
+    }
+
+    private func lookupSummary(query: String, language: String) async -> WikipediaSummary? {
+        let key = "\(language)|\(query)"
+        if let cached = wikiCache[key] { return cached }
+        let failuresBefore = failureMarker
+        if let summary = await searchWikipedia(query: query, language: language) {
+            wikiCache[key] = summary
+            return summary
+        }
+        // Only a real "nothing found" is remembered, never an outage.
+        if failureMarker == failuresBefore { wikiCache[key] = WikipediaSummary?.none }
         return nil
     }
 
@@ -709,18 +722,40 @@ public actor PublicMetadataService: PublicMetadataProviding {
               let results = queryObject["search"] as? [[String: Any]] else {
             return nil
         }
-        let coreKey = Self.searchCoreKey(query)
         for result in results {
             guard let title = result["title"] as? String else { continue }
             guard let summary = await pageSummary(title: title, language: language) else { continue }
-            if !coreKey.isEmpty {
-                let titleKey = Self.matchTitleKey(summary.title)
-                let extractKey = Self.matchTitleKey(summary.extract ?? "")
-                guard titleKey.contains(coreKey) || (coreKey.count >= 4 && extractKey.contains(coreKey)) else { continue }
-            }
+            guard Self.wikipediaTitleMatches(query: query, title: summary.title, extract: summary.extract) else { continue }
             return summary
         }
         return nil
+    }
+
+    /// Strips trailing disambiguation parentheses like "(2016年电影)" before
+    /// normalizing, so "你的名字。(2016年电影)" keys to "你的名字".
+    static func bareTitleKey(_ text: String) -> String {
+        var cleaned = text
+        for _ in 0..<4 {
+            let next = cleaned.replacingOccurrences(
+                of: #"\s*[\(（【\[][^\)）】\]]*[\)）】\]]\s*$"#, with: "", options: .regularExpression
+            )
+            if next == cleaned { break }
+            cleaned = next
+        }
+        return matchTitleKey(cleaned)
+    }
+
+    /// Short CJK titles like "你的名字" must equal the article title; substring
+    /// or lead-paragraph matches wrongly pick longer titles that merely contain
+    /// them ("请以你的名字呼唤我"). Long titles may match a title prefix or lead.
+    static func wikipediaTitleMatches(query: String, title: String, extract: String?) -> Bool {
+        let coreKey = searchCoreKey(query)
+        if coreKey.isEmpty { return true }
+        let titleKey = bareTitleKey(title)
+        if titleKey == coreKey { return true }
+        guard coreKey.count >= 8 else { return false }
+        if titleKey.hasPrefix(coreKey) { return true }
+        return extract.map { matchTitleKey($0).contains(coreKey) } ?? false
     }
 
     private static func searchCoreKey(_ query: String) -> String {
