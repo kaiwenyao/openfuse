@@ -271,10 +271,24 @@ public actor PublicMetadataService: PublicMetadataProviding {
             summary.year = verifiedYear
         }
         var posterURL = summary.thumbnail
-        // Wikipedia articles without a poster image can still have a Bangumi
-        // cover (common for anime films). Only asked when Wikipedia has none.
+        // A Chinese Wikipedia article may expose no pageimage even with
+        // pilicense=any. Ask the linked article in another language on the
+        // same Wikidata entity before looking at Bangumi.
+        if posterURL == nil {
+            var otherLanguages = language.wikipedia.filter { $0 != summary.language }
+            if !otherLanguages.contains("en") { otherLanguages.append("en") }
+            for wikiLang in otherLanguages {
+                guard let linkedTitle = verified.sitelinks[wikiLang] else { continue }
+                if let alt = await pageSummary(title: linkedTitle, language: wikiLang), let thumb = alt.thumbnail {
+                    posterURL = thumb
+                    break
+                }
+            }
+        }
+        // Bangumi search ranks partial-word matches first; only use a cover
+        // whose title and year actually match the film.
         if posterURL == nil,
-           let bangumi = await bangumiSubject(candidates: titleCandidates),
+           let bangumi = await bangumiSubject(candidates: titleCandidates + [summary.title], year: year),
            let cover = bangumi.posterURL {
             posterURL = cover.replacingOccurrences(of: "http://", with: "https://", options: .anchored)
         }
@@ -506,29 +520,50 @@ public actor PublicMetadataService: PublicMetadataProviding {
         }
     }
 
-    private func bangumiSubject(candidates: [String]) async -> BangumiSubject? {
+    private func bangumiSubject(candidates: [String], year: Int? = nil) async -> BangumiSubject? {
+        let candidateKeys = Set(candidates.map(Self.matchTitleKey).filter { !$0.isEmpty })
+        guard !candidateKeys.isEmpty else { return nil }
         for candidate in candidates where !candidate.isEmpty {
             guard let encoded = candidate.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
                   let url = URL(string: "https://api.bgm.tv/search/subject/\(encoded)?type=2&responseGroup=large"),
                   let data = await fetch(url),
                   let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let list = root["list"] as? [[String: Any]],
-                  let first = list.first,
-                  let id = first["id"] as? Int,
-                  let name = first["name"] as? String else {
+                  let list = root["list"] as? [[String: Any]] else {
                 continue
             }
-            let images = first["images"] as? [String: Any]
-            let poster = (images?["large"] as? String) ?? (images?["common"] as? String)
-            return BangumiSubject(
-                id: id,
-                name: name,
-                nameCN: first["name_cn"] as? String,
-                summary: first["summary"] as? String,
-                posterURL: poster
-            )
+            for item in list {
+                guard let id = item["id"] as? Int, let name = item["name"] as? String else { continue }
+                let nameCN = item["name_cn"] as? String ?? ""
+                let titleKeys = [name, nameCN].map(Self.matchTitleKey).filter { !$0.isEmpty }
+                guard !titleKeys.isEmpty, titleKeys.contains(where: { candidateKeys.contains($0) }) else { continue }
+                if let year, let airDate = item["air_date"] as? String, airDate.count >= 4,
+                   let subjectYear = Int(airDate.prefix(4)), subjectYear >= 1900,
+                   abs(subjectYear - year) > 1 {
+                    continue
+                }
+                let images = item["images"] as? [String: Any]
+                let poster = (images?["large"] as? String) ?? (images?["common"] as? String)
+                return BangumiSubject(
+                    id: id,
+                    name: name,
+                    nameCN: item["name_cn"] as? String,
+                    summary: item["summary"] as? String,
+                    posterURL: poster
+                )
+            }
         }
         return nil
+    }
+
+    /// Title comparison key: traditional→simplified Chinese, lowercased,
+    /// 4-digit years and punctuation/whitespace removed.
+    static func matchTitleKey(_ text: String) -> String {
+        let mutable = NSMutableString(string: text)
+        CFStringTransform(mutable, nil, "Hant-Hans" as CFString, false)
+        let withoutYear = (mutable as String).replacingOccurrences(
+            of: #"(19|20)\d{2}"#, with: "", options: .regularExpression
+        )
+        return normalizeTitle(withoutYear)
     }
 
     private func bangumiEpisodes(subjectID: Int) async -> [Int: BangumiEpisode] {
@@ -674,13 +709,26 @@ public actor PublicMetadataService: PublicMetadataProviding {
               let results = queryObject["search"] as? [[String: Any]] else {
             return nil
         }
+        let coreKey = Self.searchCoreKey(query)
         for result in results {
             guard let title = result["title"] as? String else { continue }
-            if let summary = await pageSummary(title: title, language: language) {
-                return summary
+            guard let summary = await pageSummary(title: title, language: language) else { continue }
+            if !coreKey.isEmpty {
+                let titleKey = Self.matchTitleKey(summary.title)
+                let extractKey = Self.matchTitleKey(summary.extract ?? "")
+                guard titleKey.contains(coreKey) || (coreKey.count >= 4 && extractKey.contains(coreKey)) else { continue }
             }
+            return summary
         }
         return nil
+    }
+
+    private static func searchCoreKey(_ query: String) -> String {
+        let cleaned = query.replacingOccurrences(
+            of: #"(19|20)\d{2}|\b(film|movie)\b|电影|電影"#,
+            with: " ", options: [.regularExpression, .caseInsensitive]
+        )
+        return matchTitleKey(cleaned)
     }
 
     private func pageSummary(title: String, language: String) async -> WikipediaSummary? {
@@ -739,7 +787,7 @@ public actor PublicMetadataService: PublicMetadataProviding {
         language.isTraditionalChinese ? "zh-hant" : "zh-hans"
     }
 
-    private func wikidataVerifyMovie(_ entityID: String?, year: Int?) async -> (isFilm: Bool, year: Int?) {
+    private func wikidataVerifyMovie(_ entityID: String?, year: Int?) async -> (isFilm: Bool, year: Int?, sitelinks: [String: String]) {
         guard let entityID,
               let url = URL(string: "https://www.wikidata.org/wiki/Special:EntityData/\(entityID).json"),
               let data = await fetch(url),
@@ -747,7 +795,7 @@ public actor PublicMetadataService: PublicMetadataProviding {
               let entities = root["entities"] as? [String: Any],
               let entity = entities[entityID] as? [String: Any],
               let claims = entity["claims"] as? [String: Any] else {
-            return (false, nil)
+            return (false, nil, [:])
         }
         let filmTypes: Set<String> = ["Q11424", "Q202866", "Q506240", "Q93204", "Q24869", "Q29168811"]
         var isFilm = false
@@ -773,7 +821,15 @@ public actor PublicMetadataService: PublicMetadataProviding {
                 }
             }
         }
-        return (isFilm, publishedYear)
+        var sitelinks: [String: String] = [:]
+        if let links = entity["sitelinks"] as? [String: Any] {
+            for (key, value) in links where key.hasSuffix("wiki") {
+                let lang = String(key.dropLast(4))
+                guard !lang.contains("_"), let title = (value as? [String: Any])?["title"] as? String else { continue }
+                sitelinks[lang] = title
+            }
+        }
+        return (isFilm, publishedYear, sitelinks)
     }
 
     private static func looksLikeFilm(_ summary: WikipediaSummary) -> Bool {
