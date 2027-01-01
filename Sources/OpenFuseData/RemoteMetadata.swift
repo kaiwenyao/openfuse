@@ -168,7 +168,7 @@ private struct MetadataCacheEnvelope: Codable {
     /// Fresh entries are served without a request. Older ones stay on disk and
     /// are still shown when the sources cannot be reached.
     func isFresh(now: Date, refresh: MetadataRefresh, episodes: Set<String> = []) -> Bool {
-        if value.work.kind == .movie, value.work.posterVersion == nil { return false }
+        if value.work.kind == .movie, value.work.posterVersion != 2 { return false }
         let age = now.timeIntervalSince(savedAt)
         let lifetime: TimeInterval
         switch (refresh, value.matchState) {
@@ -482,7 +482,7 @@ public actor RemoteMetadataService {
         // A picture shipped inside the directory is the last resort, so it
         // never hides a poster the matched work already provides.
         if work.posterURL == nil { work.posterURL = directoryPosterURL }
-        if kind == .movie { work.posterVersion = 1 }
+        if kind == .movie { work.posterVersion = 2 }
         if !movieWorks.isEmpty {
             for key in movieWorks.keys {
                 guard var item = movieWorks[key] else { continue }
@@ -493,7 +493,7 @@ public actor RemoteMetadataService {
                     item.posterURL = poster.absoluteString
                 }
                 if item.posterURL == nil { item.posterURL = directoryPosterURL }
-                item.posterVersion = 1
+                item.posterVersion = 2
                 movieWorks[key] = item
             }
         }
