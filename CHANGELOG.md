@@ -2,6 +2,11 @@
 
 OpenFuse for macOS 各版本面向用户的变化。安装包见 [GitHub Releases](https://github.com/kaiwenyao/openfuse/releases)，安装与升级方法见 [README](README.md#安装)。
 
+## 0.14.2 — 2027-01-02（仅 iPhone / iPad）
+
+- **修复真机长按屏幕倍速不生效（#16）。** 原先使用 SwiftUI `LongPressGesture`（默认仅允许约 10pt 位移）串联 `DragGesture`，手指轻微抖动（实测约 14pt）就会丢失长按，且底部控制卡片区域会拦截手势或在松手时误触暂停。现改用挂在播放器根视图上的 UIKit `UILongPressGestureRecognizer`（`allowableMovement = 50`），配合手势排除按钮与进度条触摸：在画面任意非按钮区域（含控制卡片背景/标题区）按住约 0.45 秒即可稳定进入 2x 加速并显示提示，松手恢复菜单设定的倍速；AVPlayer 与 libmpv 均生效，单击开关面板、横屏滑动调亮度/音量及按钮点按不受影响。仅改动 iOS 端代码。
+- 新增回归测试 `testLongPressThumbDriftAndChromeAreaRegression`（覆盖按住漂移约 20pt、控制区背景长按加速、松手恢复 1x 及后续点按交互），并加入 `Scripts/run-ios-long-press-speed.sh`；已在 iPhone 模拟器实测 AVPlayer（MP4）与 libmpv（MKV）全部通过。
+
 ## 0.14.1 — 2027-01-02（仅 iPhone / iPad）
 
 - **播放器支持长按屏幕临时 2 倍速。** 按住画面约 0.45 秒进入 2x 加速并显示加速提示，松手立即恢复菜单中设定的倍速（例如 1x 或 1.25x），竖屏和横屏均可用；同时支持 AVPlayer 与 libmpv 两条播放路径，不改动原有的单击唤出面板、横屏滑动亮度/音量与控制按钮操作。暂停、打开面板、进入后台或退出播放器时自动恢复原倍速，避免卡在加速状态。解决 #13。

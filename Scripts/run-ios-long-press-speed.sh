@@ -35,6 +35,7 @@ xcodebuild \
   -derivedDataPath "$DERIVED" \
   CODE_SIGNING_ALLOWED=NO \
   -only-testing:OpenFuseMobileUITests/MobilePlayerUITests/testLongPressSpeedBoostsAVPlayerAndMPVAndRestoresOnRelease \
+  -only-testing:OpenFuseMobileUITests/MobilePlayerUITests/testLongPressThumbDriftAndChromeAreaRegression \
   test
 
 echo "PASS: iOS long-press 2x boost and release restore on AVPlayer and MPV"

@@ -242,7 +242,7 @@ curl -fsSL https://github.com/kaiwenyao/openfuse/releases/latest/download/instal
 
 ## 最新版本
 
-**0.14.0**（2027-01-02）：WebDAV / OpenList 文件浏览在 macOS 与 iPhone / iPad 支持当前目录及子目录的关键词搜索；网络播放预缓存由约 20 秒提升为按设备内存自动选择 2–5 分钟，并提供 2 / 5 / 10 分钟手动档位。
+**0.14.2**（2027-01-02）：修复 iPhone / iPad 长按屏幕倍速在真机不生效的问题（手指轻微漂移或按住控制区背景时也能稳定 2x 加速、松手恢复原倍速）。
 
 完整的版本记录见 [CHANGELOG.md](CHANGELOG.md)。
 
