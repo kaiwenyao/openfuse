@@ -2,6 +2,7 @@ import AppKit
 import CMpv
 import Darwin
 import Foundation
+import OpenFuseData
 import QuartzCore
 
 public struct MPVTrackInfo: Hashable, Sendable {
@@ -167,9 +168,16 @@ public final class MPVEngine: @unchecked Sendable {
         }
         setOption("keep-open", "yes")
         setOption("cache", "yes")
-        setOption("cache-secs", "20")
-        setOption("demuxer-max-bytes", "512MiB")
-        setOption("demuxer-max-back-bytes", "128MiB")
+        if thumbnailOutput == nil {
+            let cache = PlaybackCacheConfiguration.current(isMobile: false)
+            setOption("cache-secs", "\(cache.seconds)")
+            setOption("demuxer-max-bytes", cache.demuxerMaxBytesOption)
+            setOption("demuxer-max-back-bytes", cache.demuxerMaxBackBytesOption)
+        } else {
+            setOption("cache-secs", "20")
+            setOption("demuxer-max-bytes", "512MiB")
+            setOption("demuxer-max-back-bytes", "128MiB")
+        }
         let videoSync = MPVVideoTimingPolicy.effectiveVideoSync(environment: environment)
         setOption("video-sync", videoSync)
         // The interactive macOS engine draws synchronously on the AppKit main

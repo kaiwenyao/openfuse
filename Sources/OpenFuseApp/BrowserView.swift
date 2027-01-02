@@ -54,6 +54,14 @@ struct WebDAVBrowserView: View {
     @State private var gridWidth: CGFloat = 0
     /// Roving focus across the poster grid (see `GridFocus.swift`).
     @FocusState private var focusedPath: String?
+    /// `OPENFUSE_BROWSER_SEARCH` seeds an acceptance query; normal launches start empty.
+    @State private var searchText = ProcessInfo.processInfo.environment["OPENFUSE_BROWSER_SEARCH"] ?? ""
+    @State private var searchResults: [RemoteEntry] = []
+    @State private var searchOutcome: BrowserSearchOutcome?
+    @State private var searchError: String?
+    @State private var isSearching = false
+    @State private var searchRetry = 0
+    @FocusState private var searchFocused: Bool
     /// Settings › 影视资料. A change re-resolves the directory on screen so an
     /// open season page switches language without being re-entered.
     @AppStorage(MetadataLanguage.settingsKey) private var metadataLanguage = MetadataLanguage.systemIdentifier
@@ -69,6 +77,7 @@ struct WebDAVBrowserView: View {
             if let playError {
                 playErrorBanner(playError)
             }
+            searchBar
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -104,6 +113,9 @@ struct WebDAVBrowserView: View {
         .task(id: folderLoad.generation) { [generation = folderLoad.generation] in
             await load(generation)
         }
+        .task(id: searchTaskID) {
+            await runSearch()
+        }
         .onChange(of: layout) { _, _ in writeDebugBrowser() }
         .onChange(of: showOtherFiles) { _, _ in writeDebugBrowser() }
         .onChange(of: showRawFiles) { _, _ in writeDebugMovie() }
@@ -138,6 +150,15 @@ struct WebDAVBrowserView: View {
                 Label(backLabel, systemImage: "chevron.left")
             }
             .help(backLabel)
+        }
+        ToolbarItem(placement: .navigation) {
+            Button {
+                searchFocused = true
+            } label: {
+                Label("搜索", systemImage: "magnifyingglass")
+            }
+            .help("搜索当前文件夹及子文件夹 (⌘F)")
+            .keyboardShortcut("f", modifiers: .command)
         }
         // A clicked folder shows its own progress; a second one here would only
         // push the other toolbar items around.
@@ -243,9 +264,54 @@ struct WebDAVBrowserView: View {
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 
+    private var trimmedSearchText: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var searchTaskID: String {
+        "\(currentPath)\u{0}\(trimmedSearchText)\u{0}\(searchRetry)"
+    }
+
+    private var searchScopeName: String {
+        nav.isRoot ? source.name : RemotePath.displayName(pathStack.last ?? "")
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(Theme.secondary)
+            TextField("搜索当前文件夹及子文件夹中的电影、剧集或文件名…", text: $searchText)
+                .textFieldStyle(.plain)
+                .focused($searchFocused)
+                .accessibilityLabel("搜索文件浏览")
+                .accessibilityIdentifier("browser-search-field")
+            if isSearching && !trimmedSearchText.isEmpty {
+                ProgressView().controlSize(.small)
+            }
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Theme.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("清除搜索")
+                .accessibilityLabel("清除搜索")
+            }
+        }
+        .font(.callout)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 38)
+        .background(Theme.panel)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
     @ViewBuilder
     private var content: some View {
-        if isLoading && entries.isEmpty {
+        if !trimmedSearchText.isEmpty {
+            searchContent
+        } else if isLoading && entries.isEmpty {
             ProgressView("正在读取目录…")
                 .foregroundStyle(Theme.secondary)
         } else if let errorMessage, entries.isEmpty {
@@ -385,6 +451,165 @@ struct WebDAVBrowserView: View {
                 }
             }
             .padding(.horizontal, -12)
+        }
+    }
+
+    @ViewBuilder
+    private var searchContent: some View {
+        if let searchError, searchResults.isEmpty {
+            ContentUnavailableView {
+                Label("搜索失败", systemImage: "wifi.exclamationmark")
+            } description: {
+                Text(searchError)
+            } actions: {
+                Button("重试") { searchRetry += 1 }
+                    .buttonStyle(.borderedProminent)
+            }
+        } else if isSearching && searchResults.isEmpty {
+            ProgressView("正在搜索子文件夹…")
+                .foregroundStyle(Theme.secondary)
+        } else if searchOutcome != nil && searchResults.isEmpty {
+            ContentUnavailableView {
+                Label("没有找到“\(trimmedSearchText)”", systemImage: "magnifyingglass")
+            } description: {
+                Text("已搜索「\(searchScopeName)」及 \(max(0, (searchOutcome?.searchedDirectories ?? 1) - 1)) 个子文件夹，可换个关键词试试。")
+            }
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("在「\(searchScopeName)」及子文件夹中找到 \(searchResults.count) 项")
+                            .font(.headline)
+                            .foregroundStyle(Theme.text)
+                        if let status = searchStatusText {
+                            Text(status)
+                        }
+                    }
+                    .font(.callout)
+                    .foregroundStyle(Theme.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
+
+                    ForEach(searchResults) { entry in
+                        searchResultRow(entry)
+                    }
+                }
+                .padding(.horizontal, Metrics.pageInset)
+                .padding(.top, 14)
+                .padding(.bottom, 28)
+            }
+            .accessibilityIdentifier("browser-search-results")
+        }
+    }
+
+    private var searchStatusText: String? {
+        if isSearching { return "正在继续搜索更多子文件夹…" }
+        guard let outcome = searchOutcome else { return nil }
+        var notes: [String] = []
+        if outcome.failedDirectories > 0 {
+            notes.append("\(outcome.failedDirectories) 个文件夹无法读取，结果可能不完整")
+        }
+        if outcome.isTruncated {
+            notes.append("结果较多，已只显示前 \(outcome.entries.count) 项；可缩小关键词或进入子文件夹再搜")
+        }
+        return notes.isEmpty ? nil : notes.joined(separator: "；")
+    }
+
+    private func searchResultRow(_ entry: RemoteEntry) -> some View {
+        Button { activateSearchResult(entry) } label: {
+            HStack(spacing: 12) {
+                FileIcon(entry: entry, size: 32)
+                    .frame(width: 40)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(entry.isDirectory ? entry.folderDisplayName : entry.baseName)
+                        .font(.headline)
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                    Text(searchLocationLabel(for: entry))
+                        .font(.callout)
+                        .foregroundStyle(Theme.secondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+                if opening == entry.path {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: entry.isDirectory ? "chevron.right" : "play.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.secondary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .cardHover(name: entry.name, row: true)
+        .accessibilityLabel(entry.isDirectory ? "文件夹，\(entry.folderDisplayName)" : entry.baseName)
+        .accessibilityHint(entry.isDirectory ? "打开文件夹" : "播放视频")
+        .folderBlocked(foldersBlocked, isLoading: opening == entry.path)
+    }
+
+    private func searchLocationLabel(for entry: RemoteEntry) -> String {
+        let parent = (entry.path as NSString).deletingLastPathComponent
+        let location = parent.isEmpty ? source.name : "\(source.name) / \(parent.replacingOccurrences(of: "/", with: " / "))"
+        return entry.isDirectory ? "文件夹 · \(location)" : "\(location) · \(byteString(entry.size))"
+    }
+
+    private func activateSearchResult(_ entry: RemoteEntry) {
+        guard !foldersBlocked else { return }
+        if entry.isDirectory {
+            searchText = ""
+            openFolder(entry)
+        } else if entry.isPlayableVideo {
+            opening = entry.path
+            Task { await play(entry) }
+        }
+    }
+
+    private func runSearch() async {
+        guard !trimmedSearchText.isEmpty else {
+            searchResults = []
+            searchOutcome = nil
+            searchError = nil
+            isSearching = false
+            return
+        }
+        isSearching = true
+        searchResults = []
+        searchOutcome = nil
+        searchError = nil
+        do {
+            try await Task.sleep(nanoseconds: 300_000_000)
+        } catch {
+            return
+        }
+        guard !Task.isCancelled else { return }
+        guard let client = model.webdavClientForUI(source: source) else {
+            searchError = WebDAVError.missingCredential(sourceName: source.name).localizedDescription
+            isSearching = false
+            return
+        }
+        let requestPath = currentPath
+        do {
+            let outcome = try await BrowserSearch.search(
+                rootPath: requestPath,
+                query: trimmedSearchText
+            ) { path in
+                try await client.list(path: path)
+            }
+            guard !Task.isCancelled else { return }
+            searchResults = outcome.entries
+            searchOutcome = outcome
+            isSearching = false
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled else { return }
+            searchResults = []
+            searchOutcome = nil
+            searchError = error.localizedDescription
+            isSearching = false
         }
     }
 
@@ -1153,7 +1378,11 @@ struct WebDAVBrowserView: View {
     private func play(_ entry: RemoteEntry) async {
         opening = entry.path
         playError = nil
-        await model.openRemote(source: source, entry: entry, siblings: entries)
+        let parent = (entry.path as NSString).deletingLastPathComponent
+        let siblings = parent == currentPath
+            ? entries
+            : ((try? await model.loadDirectory(source: source, path: parent)) ?? [entry])
+        await model.openRemote(source: source, entry: entry, siblings: siblings)
         opening = nil
         // openRemote() is async and reports nothing back; the player appearing is
         // the only success signal. Anything else has to be visible here, because

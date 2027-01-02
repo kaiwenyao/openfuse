@@ -45,6 +45,8 @@ final class MobileMPVEngine: ObservableObject {
     @Published var isReady = false
     @Published var isBuffering = false
     @Published var cacheSpeed: Double = 0
+    @Published var cacheEnd: TimeInterval = 0
+    var forwardCacheSeconds: Double { max(0, cacheEnd - position) }
     @Published var bytePosition: Int64?
     @Published var byteSize: Int64?
     @Published var errorText: String?
@@ -117,6 +119,13 @@ final class MobileMPVEngine: ObservableObject {
         setOption("gpu-context", "moltenvk", on: handle)
         setOption("hwdec", "videotoolbox", on: handle)
         setOption("keep-open", "yes", on: handle)
+        if isRemote {
+            let cache = PlaybackCacheConfiguration.current(isMobile: true)
+            setOption("cache", "yes", on: handle)
+            setOption("cache-secs", "\(cache.seconds)", on: handle)
+            setOption("demuxer-max-bytes", cache.demuxerMaxBytesOption, on: handle)
+            setOption("demuxer-max-back-bytes", cache.demuxerMaxBackBytesOption, on: handle)
+        }
         // Match macOS MPVEngine subtitle behaviour: respect ASS styles and margins,
         // never override font family/size or sub-pos. `sub-use-margins=no` keeps
         // subtitles on the video picture instead of down in letterbox black bars.
@@ -142,6 +151,7 @@ final class MobileMPVEngine: ObservableObject {
         var layerBits = UInt64(UInt(bitPattern: Unmanaged.passUnretained(metalLayer).toOpaque()))
         mpv_set_option(handle, "wid", MPV_FORMAT_INT64, &layerBits)
         mpv_request_log_messages(handle, "warn")
+        writeCacheReceiptIfRequested(handle: handle)
         guard mpv_initialize(handle) >= 0 else {
             mpv_terminate_destroy(handle)
             errorText = "mpv 初始化失败"
@@ -153,6 +163,7 @@ final class MobileMPVEngine: ObservableObject {
         for name in ["stream-pos", "file-size"] {
             mpv_observe_property(handle, 0, name, MPV_FORMAT_INT64)
         }
+        mpv_observe_property(handle, 0, "demuxer-cache-time", MPV_FORMAT_DOUBLE)
         for name in ["pause", "paused-for-cache"] {
             mpv_observe_property(handle, 0, name, MPV_FORMAT_FLAG)
         }
@@ -192,6 +203,7 @@ final class MobileMPVEngine: ObservableObject {
         position = 0
         duration = 0
         cacheSpeed = 0
+        cacheEnd = 0
         bytePosition = nil
         byteSize = nil
         videoAspect = 0
@@ -294,6 +306,31 @@ final class MobileMPVEngine: ObservableObject {
                 var args = [subtitle.url.absoluteString, "auto", subtitle.title]
                 if let lang = subtitle.language, !lang.isEmpty { args.append(lang) }
                 self.commandOnQueue("sub-add", args, on: handle)
+            }
+        }
+    }
+
+    private func writeCacheReceiptIfRequested(handle: OpaquePointer) {
+        guard ProcessInfo.processInfo.environment["OPENFUSE_CACHE_RECEIPT"] == "1" else { return }
+        Task { @MainActor [weak self] in
+            for _ in 0..<30 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self, self.getHandle() == handle else { return }
+                if self.forwardCacheSeconds > 25 || self.position > 14 {
+                    let cacheSecs = self.stringProperty("cache-secs", on: handle) ?? ""
+                    let report: [String: Any] = [
+                        "cacheSecs": cacheSecs,
+                        "position": self.position,
+                        "cacheEnd": self.cacheEnd,
+                        "forwardCache": self.forwardCacheSeconds,
+                    ]
+                    if let data = try? JSONSerialization.data(withJSONObject: report) {
+                        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                            .appendingPathComponent("mpv-cache-report.json")
+                        try? data.write(to: url, options: .atomic)
+                    }
+                    return
+                }
             }
         }
     }
@@ -435,6 +472,13 @@ final class MobileMPVEngine: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self, self.getHandle() == handle else { return }
                 self.duration = value
+            }
+        case "demuxer-cache-time":
+            guard property.format == MPV_FORMAT_DOUBLE, let data = property.data else { return }
+            let value = data.assumingMemoryBound(to: Double.self).pointee
+            Task { @MainActor [weak self] in
+                guard let self, self.getHandle() == handle else { return }
+                self.cacheEnd = value.isFinite ? value : 0
             }
         case "cache-speed":
             guard property.format == MPV_FORMAT_DOUBLE, let data = property.data else { return }

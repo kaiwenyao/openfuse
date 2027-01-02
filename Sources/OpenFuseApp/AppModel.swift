@@ -3155,6 +3155,7 @@ final class AppModel: ObservableObject {
             "loadingText": player.loadingStage.map(player.loadingDetail) ?? "",
             "isOpening": player.isOpening,
             "bufferedEnd": player.clock.buffered,
+            "cacheSecsOption": player.engine.getPropertyString("cache-secs") ?? "",
             "bufferedRanges": player.clock.bufferedRanges.map { ["start": $0.start, "end": $0.end] },
             "cacheStateRaw": player.engine.getPropertyString("demuxer-cache-state") ?? "",
             "volume": player.volume,

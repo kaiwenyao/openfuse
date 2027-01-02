@@ -6,6 +6,7 @@ struct MobileAboutView: View {
     @AppStorage("openfuse.appearance") private var appearance = "system"
     @AppStorage("openfuse.playbackEngine") private var playbackEngine = "auto"
     @AppStorage("openfuse.jellyfinMode") private var jellyfinMode = "direct"
+    @AppStorage(PlaybackCachePreference.defaultsKey) private var playbackCache = PlaybackCachePreference.automatic.rawValue
     @AppStorage("openfuse.spoilerProtection") private var spoilerProtection = false
     @AppStorage(MetadataLanguage.settingsKey) private var metadataLanguage = MetadataLanguage.systemIdentifier
     @AppStorage("openfuse.metadataPrefetch") private var metadataPrefetch = true
@@ -45,6 +46,12 @@ struct MobileAboutView: View {
                     Text("优先原画直连（MKV 走 libmpv）").tag("direct")
                     Text("优先服务器转码 HLS").tag("transcode")
                 }
+                Picker("网络预缓存", selection: $playbackCache) {
+                    ForEach(PlaybackCachePreference.allCases) { choice in
+                        Text(choice.label).tag(choice.rawValue)
+                    }
+                }
+                caption("当前目标：\(PlaybackCacheConfiguration.durationText(PlaybackCacheConfiguration.current(isMobile: true).seconds))。自动按设备内存选择 2–5 分钟，并限制内存占用；对之后开始播放或切集生效。")
                 Toggle("防剧透", isOn: $spoilerProtection)
                 caption("隐藏未看影片的简介。")
             }

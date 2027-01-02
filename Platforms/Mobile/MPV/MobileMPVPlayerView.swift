@@ -227,6 +227,7 @@ private struct MPVSessionPlayerView: View {
                         LabeledContent("标题", value: item.title)
                         LabeledContent("位置", value: "\(MobilePlayerSupport.timecode(engine.position)) / \(MobilePlayerSupport.timecode(engine.duration))")
                         LabeledContent("缓存速度", value: engine.cacheSpeed > 0 ? MobilePlayerSupport.byteRateText(engine.cacheSpeed) : "—")
+                        LabeledContent("前向缓存", value: engine.cacheEnd > 0 ? "\(Int(engine.forwardCacheSeconds.rounded())) 秒" : "—")
                         if let bytes = engine.bytePosition, let total = engine.byteSize, total > 0 {
                             LabeledContent("已读取", value: "\(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: total, countStyle: .file))")
                         }

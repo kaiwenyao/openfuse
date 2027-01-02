@@ -47,8 +47,23 @@ struct MobileWebDAVBrowserView: View {
     @State private var matchTitle = ""
     @State private var matchYear = ""
     @State private var matchSaving = false
+    @State private var searchText = ""
+    @State private var searchResults: [RemoteEntry] = []
+    @State private var searchOutcome: BrowserSearchOutcome?
+    @State private var searchError: String?
+    @State private var isSearching = false
+    @State private var searchRetry = 0
 
     private var currentPath: String { nav.path }
+    private var trimmedSearchText: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    private var searchTaskID: String {
+        "\(currentPath)\u{0}\(trimmedSearchText)\u{0}\(searchRetry)"
+    }
+    private var searchScopeName: String {
+        nav.isRoot ? source.name : RemotePath.displayName(nav.stack.last ?? "")
+    }
 
     private var videos: [RemoteEntry] {
         entries.filter { !$0.isDirectory && $0.isPlayableVideo }
@@ -68,10 +83,15 @@ struct MobileWebDAVBrowserView: View {
     var body: some View {
         VStack(spacing: 0) {
             pathBar
-            if isLoading {
+            searchBar
+            if isLoading, trimmedSearchText.isEmpty {
                 loadingBanner
             }
-            browserContent
+            if trimmedSearchText.isEmpty {
+                browserContent
+            } else {
+                searchContent
+            }
         }
         .background(MobileTheme.background)
         .navigationTitle(nav.isRoot ? source.name : RemotePath.displayName(nav.stack.last ?? ""))
@@ -121,6 +141,9 @@ struct MobileWebDAVBrowserView: View {
         }
         .task(id: currentPath) {
             await load(path: currentPath)
+        }
+        .task(id: searchTaskID) {
+            await runSearch()
         }
         .task(id: metadataTaskID) {
             await loadMetadata(force: false, refresh: .whenStale)
@@ -197,6 +220,178 @@ struct MobileWebDAVBrowserView: View {
         }
         .padding(.top, 4)
         .background(MobileTheme.panel)
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(MobileTheme.secondary)
+            TextField("搜索当前目录及子目录…", text: $searchText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .accessibilityLabel("搜索文件浏览")
+                .accessibilityIdentifier("mobile-browser-search-field")
+            if isSearching && !trimmedSearchText.isEmpty {
+                ProgressView().controlSize(.small)
+            }
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(MobileTheme.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清除搜索")
+            }
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 44)
+        .background(MobileTheme.panel)
+    }
+
+    @ViewBuilder
+    private var searchContent: some View {
+        if let searchError, searchResults.isEmpty {
+            ContentUnavailableView {
+                Label("搜索失败", systemImage: "wifi.exclamationmark")
+            } description: {
+                Text(searchError)
+            } actions: {
+                Button("重试") { searchRetry += 1 }
+                    .buttonStyle(.borderedProminent)
+            }
+        } else if isSearching && searchResults.isEmpty {
+            ProgressView("正在搜索子目录…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if searchOutcome != nil && searchResults.isEmpty {
+            ContentUnavailableView {
+                Label("没有找到“\(trimmedSearchText)”", systemImage: "magnifyingglass")
+            } description: {
+                Text("已搜索「\(searchScopeName)」及其子目录，可换个关键词试试。")
+            }
+        } else {
+            List {
+                Section {
+                    ForEach(searchResults) { entry in
+                        Button {
+                            activateSearchResult(entry)
+                        } label: {
+                            searchResultLabel(entry)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isLoading || opening != nil)
+                    }
+                } header: {
+                    Text("「\(searchScopeName)」及子目录 · \(searchResults.count) 项\(isSearching ? "（继续搜索中…）" : "")")
+                } footer: {
+                    if let outcome = searchOutcome {
+                        if outcome.failedDirectories > 0 {
+                            Text("\(outcome.failedDirectories) 个文件夹无法读取，结果可能不完整。")
+                        } else if outcome.isTruncated {
+                            Text("结果较多，仅显示前 \(outcome.entries.count) 项；可缩小关键词或进入子目录再搜。")
+                        }
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .accessibilityIdentifier("mobile-browser-search-results")
+        }
+    }
+
+    private func searchResultLabel(_ entry: RemoteEntry) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: iconName(entry))
+                .font(.body.weight(.semibold))
+                .foregroundStyle(MobileTheme.accent)
+                .frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.isDirectory ? entry.folderDisplayName : entry.baseName)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Text(searchLocationLabel(for: entry))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if opening == entry.path {
+                ProgressView().controlSize(.small)
+            } else {
+                Image(systemName: entry.isDirectory ? "chevron.right" : "play.circle")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(entry.isDirectory ? Color.secondary : MobileTheme.accent)
+            }
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
+
+    private func searchLocationLabel(for entry: RemoteEntry) -> String {
+        let parent = (entry.path as NSString).deletingLastPathComponent
+        let location = parent.isEmpty ? source.name : "\(source.name) / \(parent.replacingOccurrences(of: "/", with: " / "))"
+        return entry.isDirectory ? "文件夹 · \(location)" : "\(location) · \(typeLabel(entry))"
+    }
+
+    private func activateSearchResult(_ entry: RemoteEntry) {
+        guard !isLoading, opening == nil else { return }
+        if entry.isDirectory {
+            searchText = ""
+            openFolder(entry)
+        } else if entry.isPlayableVideo {
+            Task { await play(entry) }
+        }
+    }
+
+    private func runSearch() async {
+        guard !trimmedSearchText.isEmpty else {
+            searchResults = []
+            searchOutcome = nil
+            searchError = nil
+            isSearching = false
+            return
+        }
+        isSearching = true
+        searchResults = []
+        searchOutcome = nil
+        searchError = nil
+        do {
+            try await Task.sleep(nanoseconds: 300_000_000)
+        } catch {
+            return
+        }
+        guard !Task.isCancelled else { return }
+        guard let password = model.webdavPassword(for: source) else {
+            searchError = WebDAVError.missingCredential(sourceName: source.name).localizedDescription
+            isSearching = false
+            return
+        }
+        let client = WebDAVClient(source: source, password: password)
+        do {
+            let outcome = try await BrowserSearch.search(
+                rootPath: currentPath,
+                query: trimmedSearchText
+            ) { path in
+                try await client.list(path: path)
+            }
+            guard !Task.isCancelled else { return }
+            searchResults = outcome.entries
+            searchOutcome = outcome
+            isSearching = false
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled else { return }
+            searchResults = []
+            searchOutcome = nil
+            searchError = error.localizedDescription
+            isSearching = false
+        }
     }
 
     private func pathButton(_ title: String, index: Int) -> some View {
@@ -1107,7 +1302,11 @@ struct MobileWebDAVBrowserView: View {
         openGeneration = token
         opening = entry.path
         defer { if openGeneration == token { opening = nil } }
-        let item = await model.remotePlaybackItem(source: source, entry: entry, siblings: entries, titleOverride: titleOverride, subtitleOverride: subtitleOverride)
+        let parent = (entry.path as NSString).deletingLastPathComponent
+        let siblings = parent == currentPath
+            ? entries
+            : ((try? await model.loadWebDAVDirectory(source: source, path: parent)) ?? [entry])
+        let item = await model.remotePlaybackItem(source: source, entry: entry, siblings: siblings, titleOverride: titleOverride, subtitleOverride: subtitleOverride)
         guard openGeneration == token, !Task.isCancelled else { return }
         if let item {
             playError = nil
@@ -1218,6 +1417,19 @@ extension MobileWebDAVBrowserView {
             } else if command.hasPrefix("enter:") {
                 let path = String(command.dropFirst("enter:".count))
                 _ = nav.enter(path, busy: false)
+            } else if command.hasPrefix("search:") {
+                searchOutcome = nil
+                searchResults = []
+                searchError = nil
+                searchText = String(command.dropFirst("search:".count))
+                await waitForSearch()
+            } else if command.hasPrefix("search-open:") {
+                let path = String(command.dropFirst("search-open:".count))
+                if let target = searchResults.first(where: { $0.path == path }) {
+                    let generation = loadGeneration
+                    activateSearchResult(target)
+                    if target.isDirectory { await waitForLoad(after: generation) }
+                }
             }
             if nav.path != pathBefore {
                 await waitForLoad(after: generation)
@@ -1342,6 +1554,8 @@ extension MobileWebDAVBrowserView {
             "path": nav.path,
             "stack": nav.stack,
             "error": errorMessage ?? "",
+            "searchResults": searchResults.map(\.path),
+            "searchError": searchError ?? "",
             "entries": entries.map { entry in
                 [
                     "name": entry.isDirectory ? entry.folderDisplayName : entry.baseName,
@@ -1352,6 +1566,13 @@ extension MobileWebDAVBrowserView {
                 ] as [String: Any]
             },
         ]
+    }
+
+    private func waitForSearch() async {
+        for _ in 0..<200 {
+            if searchOutcome != nil || searchError != nil || trimmedSearchText.isEmpty { return }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
     }
 
     private func waitForLoad(after generation: Int) async {

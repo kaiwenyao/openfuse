@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage(MetadataLanguage.settingsKey) private var metadataLanguage = MetadataLanguage.systemIdentifier
     @AppStorage(MetadataPrefetchController.enabledKey) private var downloadsMetadata = true
     @AppStorage(UpdateChecker.autoCheckEnabledKey) private var autoCheckUpdates = true
+    @AppStorage(PlaybackCachePreference.defaultsKey) private var playbackCache = PlaybackCachePreference.automatic.rawValue
     @ObservedObject private var updater = UpdateChecker.shared
     @State private var copiedInstallCommand = false
     @State private var switchTarget: JellyfinSource?
@@ -41,6 +42,11 @@ struct SettingsView: View {
             return "跟随系统：\(MetadataLanguage.displayName(for: system))（macOS 首选语言）"
         }
         return "当前：\(MetadataLanguage.displayName(for: metadataLanguage))"
+    }
+
+    private var cacheTargetText: String {
+        let config = PlaybackCacheConfiguration.current(isMobile: false)
+        return "\(PlaybackCacheConfiguration.durationText(config.seconds)) · 内存上限 \(config.maxBytes / 1_048_576) MB"
     }
 
     private func caption(_ text: String) -> some View {
@@ -87,6 +93,16 @@ struct SettingsView: View {
                             isOn ? model.metadataPrefetch.enqueueAll() : model.metadataPrefetch.cancel()
                         }
                     caption("添加来源后在后台下载简介、海报和每集标题，之后每天更新一次。WebDAV 和 SMB 只向公开影视网站查询片名和年份，不会发送服务器地址或文件路径。")
+                }
+                Section("播放") {
+                    Picker("网络预缓存", selection: $playbackCache) {
+                        ForEach(PlaybackCachePreference.allCases) { choice in
+                            Text(choice.label).tag(choice.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    LabeledContent("当前目标", value: cacheTargetText)
+                    caption("自动按设备内存选择 2–5 分钟前向缓存，并限制内存占用（高码率片源会先触及内存上限）。对之后开始播放或切换剧集的 libmpv 网络播放生效。")
                 }
                 Section("来源") {
                     // The one place users expect to find connections instead of

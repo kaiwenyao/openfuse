@@ -712,13 +712,23 @@ final class MobileLibraryModel: ObservableObject {
     }
 
     func makePlayer(for item: MobilePlaybackItem) -> (AVPlayer, AuthenticatedAssetLoader?) {
-        if item.httpHeaders.isEmpty { return (AVPlayer(url: item.url), nil) }
+        let forwardBuffer = TimeInterval(PlaybackCacheConfiguration.current(isMobile: true).seconds)
+        let isRemote = item.url.scheme == "http" || item.url.scheme == "https" || !item.httpHeaders.isEmpty
+        if item.httpHeaders.isEmpty {
+            let player = AVPlayer(url: item.url)
+            if isRemote { player.currentItem?.preferredForwardBufferDuration = forwardBuffer }
+            return (player, nil)
+        }
         if item.url.scheme == "http" || item.url.scheme == "https" {
             let asset = AVURLAsset(url: item.url, options: ["AVURLAssetHTTPHeaderFieldsKey": item.httpHeaders])
-            return (AVPlayer(playerItem: AVPlayerItem(asset: asset)), nil)
+            let playerItem = AVPlayerItem(asset: asset)
+            playerItem.preferredForwardBufferDuration = forwardBuffer
+            return (AVPlayer(playerItem: playerItem), nil)
         }
         let loader = AuthenticatedAssetLoader(url: item.url, headers: item.httpHeaders)
-        return (AVPlayer(playerItem: AVPlayerItem(asset: loader.makeAsset())), loader)
+        let playerItem = AVPlayerItem(asset: loader.makeAsset())
+        playerItem.preferredForwardBufferDuration = forwardBuffer
+        return (AVPlayer(playerItem: playerItem), loader)
     }
 
     func reportPlaybackStart(_ item: MobilePlaybackItem, position: Double) {
