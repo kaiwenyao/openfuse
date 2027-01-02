@@ -44,6 +44,82 @@ final class MobilePlayerUITests: XCTestCase {
         XCTAssertTrue(app.buttons["webdav-hero-play"].waitForExistence(timeout: 25), "Season detail hero did not appear")
     }
 
+    func testLongPressSpeedBoostsAVPlayerAndMPVAndRestoresOnRelease() throws {
+        // xcodebuild does not forward arbitrary shell variables to the UI test runner;
+        // Scripts/run-ios-long-press-speed.sh writes the local fixture URL to this file.
+        let fileURL = (try? String(contentsOfFile: "/tmp/openfuse-long-press-fixture-url", encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let baseURL = ProcessInfo.processInfo.environment["LONG_PRESS_SPEED_FIXTURE_URL"] ?? fileURL
+        guard let baseURL, !baseURL.isEmpty else {
+            throw XCTSkip("Run Scripts/run-ios-long-press-speed.sh to serve the long-press fixtures")
+        }
+
+        for name in ["long-press.mp4", "long-press.mkv"] {
+            app.terminate()
+            app.launchEnvironment.removeValue(forKey: "OPENFUSE_UI_TEST_WEBDAV_URL")
+            app.launchEnvironment["OPENFUSE_TEST_MPV_URL"] = "\(baseURL)/\(name)"
+            app.launch()
+            XCTAssertTrue(app.buttons["player-close-button"].waitForExistence(timeout: 30), "\(name) player did not open")
+            sleep(4)
+
+            try assertLongPressAdvancesFasterAndRestores(at: CGVector(dx: 0.5, dy: 0.32), baseRate: 1)
+
+            // Landscape touches go through MobileLandscapeSwipeLayer rather than the bare video view.
+            XCUIDevice.shared.orientation = .landscapeLeft
+            sleep(3)
+            try assertLongPressAdvancesFasterAndRestores(at: CGVector(dx: 0.5, dy: 0.32), baseRate: 1)
+            XCUIDevice.shared.orientation = .portrait
+            sleep(2)
+
+            // A custom menu speed must survive a temporary boost.
+            let speedButton = app.buttons["倍速"].firstMatch
+            XCTAssertTrue(speedButton.waitForExistence(timeout: 5))
+            speedButton.tap()
+            XCTAssertTrue(app.buttons["track-option-1.25"].waitForExistence(timeout: 5))
+            app.buttons["track-option-1.25"].tap()
+            app.buttons["完成"].firstMatch.tap()
+            usleep(400_000)
+            try assertLongPressAdvancesFasterAndRestores(at: CGVector(dx: 0.5, dy: 0.32), baseRate: 1.25)
+            speedButton.tap()
+            let selected = app.buttons.matching(NSPredicate(format: "identifier == 'track-option-1.25' AND label CONTAINS '已选中'")).firstMatch
+            XCTAssertTrue(selected.waitForExistence(timeout: 3), "\(name) did not restore 1.25x base speed")
+        }
+    }
+
+    private func assertLongPressAdvancesFasterAndRestores(at normalizedOffset: CGVector, baseRate: Double) throws {
+        let hud = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'player-long-press-speed'")
+        ).firstMatch
+        let slider = app.sliders["播放进度"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        XCTAssertFalse(hud.exists)
+
+        let baselineStart = try positionSeconds(slider)
+        sleep(3)
+        let baselineEnd = try positionSeconds(slider)
+        let baselineAdvance = baselineEnd - baselineStart
+
+        app.coordinate(withNormalizedOffset: normalizedOffset).press(forDuration: 3)
+        let pressEnd = try positionSeconds(slider)
+        let pressAdvance = pressEnd - baselineEnd
+        XCTAssertFalse(hud.exists, "Long-press speed HUD stayed visible after release")
+
+        let afterStart = try positionSeconds(slider)
+        sleep(3)
+        let afterAdvance = try positionSeconds(slider) - afterStart
+
+        XCTAssertGreaterThan(baselineAdvance, baseRate * 2.0, "Baseline playback was not running at \(baseRate)x")
+        XCTAssertGreaterThan(pressAdvance, baselineAdvance + baseRate * 1.5, "Long press did not boost playback beyond 1x baseline")
+        XCTAssertEqual(afterAdvance, baseRate * 3, accuracy: 1.0, "Playback did not return to base rate after release")
+    }
+
+    private func positionSeconds(_ slider: XCUIElement) throws -> Double {
+        guard let raw = slider.value as? String, let value = Double(raw) else {
+            throw NSError(domain: "MobilePlayerUITests", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing slider position: \(String(describing: slider.value))"])
+        }
+        return value
+    }
+
     func testBrowserButtonsPreparationSubtitleFullscreenAndReturn() throws {
         openSeasonFolder()
 

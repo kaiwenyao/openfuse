@@ -63,7 +63,7 @@ final class MobileMPVEngine: ObservableObject {
     private let queue = DispatchQueue(label: "openfuse.mpv.client", qos: .userInitiated)
     private var startAt: TimeInterval = 0
     private var pendingSubtitles: [(title: String, url: URL, language: String?)] = []
-    private var playbackSpeed: Double = 1
+    @Published private(set) var playbackSpeed: Double = 1
 
     // Queue-only state.
     private var didApplyStart = false

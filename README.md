@@ -113,7 +113,7 @@ security find-certificate -c "Apple Development" -p | openssl x509 -noout -subje
 
 **基本对齐的核心体验**：
 
-- **播放能力（0.13.1 iOS 交互更新）**：内置 libmpv + VideoToolbox，WebDAV 与 Jellyfin 上的 MKV / HEVC Main 10 / E-AC-3 可原画直放（多声道下混立体声），MP4/MOV 与 HLS 走自绘 AVPlayer 面板；支持外挂 ASS（libass 原生排版）、内嵌与外挂字幕一起切换、倍速、上一集/下一集/选集、字幕毫秒偏移与帧率校正、PiP 与 AirPlay（AVPlayer 路径）。
+- **播放能力（0.13.1 iOS 交互更新）**：内置 libmpv + VideoToolbox，WebDAV 与 Jellyfin 上的 MKV / HEVC Main 10 / E-AC-3 可原画直放（多声道下混立体声），MP4/MOV 与 HLS 走自绘 AVPlayer 面板；支持长按画面临时 2 倍速（松手恢复原倍速，MPV 与 AVPlayer 均支持）、外挂 ASS（libass 原生排版）、内嵌与外挂字幕一起切换、倍速、上一集/下一集/选集、字幕毫秒偏移与帧率校正、PiP 与 AirPlay（AVPlayer 路径）。
   - **横屏全屏与方向锁定兼容**：播放器顶栏新增「全屏」按钮（右上角双向箭头图标），通过独立的全屏播放器控制器声明横屏方向，**无需关闭系统竖屏方向锁**，点按钮即可进横屏、再点退出全屏；横竖屏切换与退出播放器不会把导航栈退回根目录。
   - **Infuse 式横屏面板**：横屏底栏压成单行紧凑工具条（播放/±10s/进度/字幕/音轨/倍速图标）；字幕、音轨、倍速在横屏下从**右侧窄悬浮卡**打开，左侧画面继续播放，每个选项（含「关闭字幕（无字幕）」）都有明确勾选并显示「当前选择」；面板静止约 4.5 秒自动隐藏。
   - **字幕与播放反馈（0.13.2 修正字幕位置）**：不改动任何字幕文件，对齐 Mac 的 `sub-ass=yes` / `sub-scale-with-window=yes` / `sub-auto=no`，并设 `sub-use-margins=no` 让 ASS 渲染在视频画面图层内而不是下方黑边里；`sub-pos=90` 经《三体》S01E01 真实外挂 `zh.ass` 真机校准，中英双语字幕落在画面约 78%–88% 的中下部（不挡人物、不贴底边，横屏也不压控制栏）；字体回退用随包 Noto Sans CJK SC 替代 iOS 缺失的微软雅黑/方正黑体_GBK，不强制字号；字幕位置固定不随面板显隐跳动。外挂字幕改为并发下载，点播放**立即弹出可取消的「正在准备播放…」遮罩**；详情页「播放 / 查看文件 / 多影片播放」按钮统一等高固定样式。
