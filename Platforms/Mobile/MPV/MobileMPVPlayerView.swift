@@ -69,6 +69,7 @@ private struct MPVSessionPlayerView: View {
     @State private var subtitleOffset: Double = 0
     @State private var subtitleDrift: SubtitleDriftCorrection = .none
     @State private var playbackRate: Double = 1
+    @State private var isLongPressBoosting = false
     @State private var explicitSubtitleSelection = false
     @State private var isInterrupted = false
     @State private var didFinishNaturally = false
@@ -111,11 +112,22 @@ private struct MPVSessionPlayerView: View {
             let landscape = geo.size.width > geo.size.height
             ZStack {
                 Color.black.ignoresSafeArea()
-                MobileMPVSurface(engine: engine)
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture { toggleChrome() }
+                ZStack {
+                    MobileMPVSurface(engine: engine)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture { toggleChrome() }
+
+                    if landscape {
+                        MobileLandscapeSwipeLayer(
+                            size: geo.size,
+                            onTap: { toggleChrome() },
+                            onActivity: { scheduleAutoHide() }
+                        )
+                    }
+                }
+                .mobileLongPressSpeedGesture(isPlaying: !engine.isPaused) { setLongPressBoosting($0) }
 
                 if (!engine.isReady || engine.isBuffering) && !didFinishNaturally && !isInterrupted {
                     VStack(spacing: 8) {
@@ -131,11 +143,11 @@ private struct MPVSessionPlayerView: View {
                     .allowsHitTesting(false)
                 }
 
-                if landscape {
-                    MobileLandscapeSwipeLayer(
-                        size: geo.size,
-                        onTap: { toggleChrome() },
-                        onActivity: { scheduleAutoHide() }
+                if isLongPressBoosting {
+                    MobileLongPressSpeedHUD(
+                        rate: 2,
+                        appliedRate: engine.isPaused ? 0 : engine.playbackSpeed,
+                        topPadding: landscape ? 22 : 64
                     )
                 }
 
@@ -194,7 +206,9 @@ private struct MPVSessionPlayerView: View {
         }
         .ignoresSafeArea()
         .onDisappear { cleanup() }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { saveProgress() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { setLongPressBoosting(false); saveProgress() }
+        }
         .onChange(of: engine.isReady) { _, ready in
             if ready {
                 reportStartIfNeeded()
@@ -346,7 +360,7 @@ private struct MPVSessionPlayerView: View {
         }
     }
 
-    private func openPanel(_ kind: MobilePlayerPanelKind) { autoHideTask?.cancel(); activePanel = kind; chromeVisible = true }
+    private func openPanel(_ kind: MobilePlayerPanelKind) { setLongPressBoosting(false); autoHideTask?.cancel(); activePanel = kind; chromeVisible = true }
     private func closePanel() { activePanel = nil; scheduleAutoHide() }
 
     // MARK: - Engine lifecycle & playback
@@ -381,6 +395,7 @@ private struct MPVSessionPlayerView: View {
     }
 
     private func play(_ playback: MobilePlaybackItem, resumeOverride: TimeInterval? = nil) {
+        isLongPressBoosting = false
         didFinishNaturally = false
         isInterrupted = false
         lastReportedAt = -100
@@ -489,7 +504,21 @@ private struct MPVSessionPlayerView: View {
         scheduleAutoHide()
     }
 
-    private func togglePlayback() { engine.togglePause(); chromeVisible = true; scheduleAutoHide() }
+    private func togglePlayback() {
+        if !engine.isPaused { setLongPressBoosting(false) }
+        engine.togglePause()
+        chromeVisible = true
+        scheduleAutoHide()
+    }
+
+    private func setLongPressBoosting(_ active: Bool) {
+        guard active != isLongPressBoosting else { return }
+        if active {
+            guard engine.isReady, !engine.isPaused, !isInterrupted, !didFinishNaturally, activePanel == nil else { return }
+        }
+        isLongPressBoosting = active
+        engine.setPlaybackSpeed(active ? 2 : playbackRate)
+    }
 
     private func toggleJellyfinMode() {
         guard canToggleJellyfinMode, let workID = item.workID, let episodeID = item.episodeID,
@@ -586,6 +615,7 @@ private struct MPVSessionPlayerView: View {
     private func cleanup() {
         guard !didCleanUp else { return }
         didCleanUp = true
+        isLongPressBoosting = false
         autoHideTask?.cancel()
         trackRestoreTask?.cancel()
         engine.onEndFile = nil

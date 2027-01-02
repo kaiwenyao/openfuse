@@ -92,6 +92,7 @@ private struct AVPlayerMobileCore: View {
     @State private var lastReportedAt: TimeInterval = -100
     @State private var didPauseAtTarget = false
     @State private var playbackRate: Double = 1
+    @State private var isLongPressBoosting = false
     @State private var fillScreen = false
     @State private var scrubPosition: Double?
 
@@ -133,6 +134,7 @@ private struct AVPlayerMobileCore: View {
     private var hasPreviousEpisode: Bool { if let i = adjacentIndex { return i > 0 }; return false }
     private var hasNextEpisode: Bool { if let i = adjacentIndex { return i + 1 < adjacentEpisodes.count }; return false }
     private var isPlaying: Bool { player.map { $0.rate != 0 || $0.timeControlStatus == .playing } ?? false }
+    private var effectivePlaybackRate: Double { isLongPressBoosting ? 2 : playbackRate }
     private var canToggleJellyfinMode: Bool {
         (item.sourceKind == "jellyfin" || item.sourceKind == "emby") && item.workID != nil && item.episodeID != nil
     }
@@ -146,16 +148,27 @@ private struct AVPlayerMobileCore: View {
             let landscape = geo.size.width > geo.size.height
             ZStack {
                 Color.black.ignoresSafeArea()
-                if player != nil {
-                    MobilePlayerLayerView(player: player, videoGravity: fillScreen ? .resizeAspectFill : .resizeAspect) { layer in
-                        playerLayer = layer
-                        if pipController == nil, pipSupported { pipController = AVPictureInPictureController(playerLayer: layer) }
+                ZStack {
+                    if player != nil {
+                        MobilePlayerLayerView(player: player, videoGravity: fillScreen ? .resizeAspectFill : .resizeAspect) { layer in
+                            playerLayer = layer
+                            if pipController == nil, pipSupported { pipController = AVPictureInPictureController(playerLayer: layer) }
+                        }
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture { toggleChrome() }
                     }
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture { toggleChrome() }
+
+                    if landscape {
+                        MobileLandscapeSwipeLayer(
+                            size: geo.size,
+                            onTap: { toggleChrome() },
+                            onActivity: { scheduleAutoHide() }
+                        )
+                    }
                 }
+                .mobileLongPressSpeedGesture(isPlaying: isPlaying) { setLongPressBoosting($0) }
 
                 if !subtitleText.isEmpty {
                     VStack(spacing: 0) {
@@ -187,11 +200,11 @@ private struct AVPlayerMobileCore: View {
                     .allowsHitTesting(false)
                 }
 
-                if landscape {
-                    MobileLandscapeSwipeLayer(
-                        size: geo.size,
-                        onTap: { toggleChrome() },
-                        onActivity: { scheduleAutoHide() }
+                if isLongPressBoosting {
+                    MobileLongPressSpeedHUD(
+                        rate: effectivePlaybackRate,
+                        appliedRate: Double(player?.rate ?? 0),
+                        topPadding: landscape ? 22 : 64
                     )
                 }
 
@@ -238,7 +251,9 @@ private struct AVPlayerMobileCore: View {
         }
         .ignoresSafeArea()
         .onDisappear { cleanup() }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { saveProgress() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { setLongPressBoosting(false); saveProgress() }
+        }
         .onReceive(ticker) { _ in tick() }
         .sheet(isPresented: $showingEpisodes) {
             MobileEpisodeListSheet(currentItem: item) { version in
@@ -367,6 +382,7 @@ private struct AVPlayerMobileCore: View {
     }
 
     private func openPanel(_ kind: MobilePlayerPanelKind) {
+        setLongPressBoosting(false)
         autoHideTask?.cancel()
         activePanel = kind
         chromeVisible = true
@@ -516,6 +532,7 @@ private struct AVPlayerMobileCore: View {
     private func cleanup() {
         guard !didCleanUp else { return }
         didCleanUp = true
+        isLongPressBoosting = false
         saveProgress()
         model.reportPlaybackStopped(item, position: lastPosition)
         autoHideTask?.cancel()
@@ -638,12 +655,21 @@ private struct AVPlayerMobileCore: View {
 
     private func applyRate() {
         guard isPlaying || player?.rate != 0 else { return }
-        player?.rate = Float(playbackRate)
+        player?.rate = Float(effectivePlaybackRate)
+    }
+
+    private func setLongPressBoosting(_ active: Bool) {
+        guard active != isLongPressBoosting else { return }
+        if active {
+            guard isPlaying, !isInterrupted, !didFinishNaturally, activePanel == nil else { return }
+        }
+        isLongPressBoosting = active
+        applyRate()
     }
 
     private func togglePlayback() {
         guard let player else { return }
-        if isPlaying { player.pause() } else { player.play(); applyRate() }
+        if isPlaying { setLongPressBoosting(false); player.pause() } else { player.play(); applyRate() }
         chromeVisible = true
         scheduleAutoHide()
     }

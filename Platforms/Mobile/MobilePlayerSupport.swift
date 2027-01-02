@@ -126,7 +126,58 @@ enum MobilePlayerSupport {
     }
 }
 
+private struct MobileLongPressSpeedModifier: ViewModifier {
+    let isPlaying: Bool
+    let onActiveChange: (Bool) -> Void
+
+    func body(content: Content) -> some View {
+        content.simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.45)
+                .sequenced(before: DragGesture(minimumDistance: 0))
+                .onChanged { value in
+                    if case .second(true, _) = value {
+                        if isPlaying { onActiveChange(true) }
+                    } else {
+                        onActiveChange(false)
+                    }
+                }
+                .onEnded { _ in onActiveChange(false) }
+        )
+    }
+}
+
+struct MobileLongPressSpeedHUD: View {
+    let rate: Double
+    let appliedRate: Double
+    let topPadding: CGFloat
+
+    var body: some View {
+        VStack {
+            HStack(spacing: 6) {
+                Image(systemName: "forward.fill")
+                Text("\(MobilePlayerSupport.speedText(rate)) 加速中")
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .mobilePlayerGlass(in: Capsule())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("长按倍速")
+            .accessibilityValue(String(format: "%.2f", appliedRate))
+            .accessibilityIdentifier("player-long-press-speed")
+            .padding(.top, topPadding)
+            Spacer()
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 extension View {
+    /// Temporary 2x playback while held; sequenced drag keeps the speed active until finger release.
+    func mobileLongPressSpeedGesture(isPlaying: Bool, onActiveChange: @escaping (Bool) -> Void) -> some View {
+        modifier(MobileLongPressSpeedModifier(isPlaying: isPlaying, onActiveChange: onActiveChange))
+    }
+
     /// Native Liquid Glass on iOS 26+, ultra-thin material fallback on older systems.
     @ViewBuilder
     func mobilePlayerGlass<S: InsettableShape>(in shape: S) -> some View {
@@ -427,6 +478,7 @@ struct MobileFloatingPlayerChrome: View {
             .tint(.white)
             .frame(minWidth: 50, maxWidth: .infinity)
             .accessibilityLabel("播放进度")
+            .accessibilityValue(String(format: "%.1f", scrubPosition ?? currentTime))
             Text(MobilePlayerSupport.timecode(duration))
                 .font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
                 .frame(width: 40)
