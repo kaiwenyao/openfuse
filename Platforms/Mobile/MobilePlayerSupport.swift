@@ -126,23 +126,111 @@ enum MobilePlayerSupport {
     }
 }
 
-private struct MobileLongPressSpeedModifier: ViewModifier {
+/// Hosts a UIKit long-press recognizer on the player controller's root view.
+/// Unlike SwiftUI `LongPressGesture` (10pt movement cap and loses to chrome
+/// backgrounds/buttons), this tolerates real thumb drift, works over the chrome
+/// background, and cancels button touches on recognition so release never pauses.
+private final class MobileLongPressAnchorView: UIView, UIGestureRecognizerDelegate {
+    var isPlaying: Bool = true
+    var onActiveChange: (Bool) -> Void = { _ in }
+    private var activeRecognizer: UILongPressGestureRecognizer?
+    private var boostActive = false
+
+    private lazy var recognizer: UILongPressGestureRecognizer = {
+        let lp = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
+        lp.minimumPressDuration = 0.45
+        lp.allowableMovement = 50
+        lp.cancelsTouchesInView = true
+        lp.delaysTouchesBegan = false
+        lp.delegate = self
+        return lp
+    }()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            if activeRecognizer == nil, let targetView = owningViewController?.view ?? superview {
+                targetView.addGestureRecognizer(recognizer)
+                activeRecognizer = recognizer
+            }
+        } else if let lp = activeRecognizer {
+            lp.view?.removeGestureRecognizer(lp)
+            activeRecognizer = nil
+            setBoost(false)
+        }
+    }
+
+    private var owningViewController: UIViewController? {
+        var responder: UIResponder? = next
+        while let r = responder {
+            if let vc = r as? UIViewController { return vc }
+            responder = r.next
+        }
+        return nil
+    }
+
+    @objc private func handleLongPress(_ lp: UILongPressGestureRecognizer) {
+        switch lp.state {
+        case .began: setBoost(true)
+        case .ended, .cancelled, .failed: setBoost(false)
+        default: break
+        }
+    }
+
+    func detach() {
+        if let lp = activeRecognizer {
+            lp.view?.removeGestureRecognizer(lp)
+            activeRecognizer = nil
+        }
+        setBoost(false)
+    }
+
+    private func setBoost(_ active: Bool) {
+        guard active != boostActive else { return }
+        boostActive = active
+        onActiveChange(active)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard isPlaying else { return false }
+        var v: UIView? = touch.view
+        while let current = v {
+            if current is UIControl || current.accessibilityTraits.contains(.button) { return false }
+            v = current.superview
+        }
+        return true
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        false
+    }
+}
+
+private struct MobileLongPressSpeedBridge: UIViewRepresentable {
     let isPlaying: Bool
     let onActiveChange: (Bool) -> Void
 
-    func body(content: Content) -> some View {
-        content.simultaneousGesture(
-            LongPressGesture(minimumDuration: 0.45)
-                .sequenced(before: DragGesture(minimumDistance: 0))
-                .onChanged { value in
-                    if case .second(true, _) = value {
-                        if isPlaying { onActiveChange(true) }
-                    } else {
-                        onActiveChange(false)
-                    }
-                }
-                .onEnded { _ in onActiveChange(false) }
-        )
+    func makeUIView(context: Context) -> MobileLongPressAnchorView {
+        let view = MobileLongPressAnchorView(frame: .zero)
+        view.isPlaying = isPlaying
+        view.onActiveChange = onActiveChange
+        return view
+    }
+
+    func updateUIView(_ uiView: MobileLongPressAnchorView, context: Context) {
+        uiView.isPlaying = isPlaying
+        uiView.onActiveChange = onActiveChange
+    }
+
+    static func dismantleUIView(_ uiView: MobileLongPressAnchorView, coordinator: ()) {
+        uiView.detach()
     }
 }
 
@@ -173,9 +261,13 @@ struct MobileLongPressSpeedHUD: View {
 }
 
 extension View {
-    /// Temporary 2x playback while held; sequenced drag keeps the speed active until finger release.
+    /// Temporary 2x playback while held; UIKit recognizer keeps the boost active until finger release.
     func mobileLongPressSpeedGesture(isPlaying: Bool, onActiveChange: @escaping (Bool) -> Void) -> some View {
-        modifier(MobileLongPressSpeedModifier(isPlaying: isPlaying, onActiveChange: onActiveChange))
+        overlay(
+            MobileLongPressSpeedBridge(isPlaying: isPlaying, onActiveChange: onActiveChange)
+                .allowsHitTesting(false)
+                .frame(width: 0, height: 0)
+        )
     }
 
     /// Native Liquid Glass on iOS 26+, ultra-thin material fallback on older systems.

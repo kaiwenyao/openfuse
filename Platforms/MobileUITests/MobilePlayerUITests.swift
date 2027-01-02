@@ -256,3 +256,89 @@ final class MobilePlayerUITests: XCTestCase {
     }
 
 }
+
+extension MobilePlayerUITests {
+    private func posValue() -> Double {
+        let slider = app.sliders["播放进度"]
+        guard slider.exists, let s = slider.value as? String, let v = Double(s) else { return -999 }
+        return v
+    }
+
+    private func ensureChrome() {
+        if posValue() < -100 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.3)).tap()
+            usleep(600_000)
+        }
+    }
+
+    private func measureRate(for seconds: TimeInterval) -> Double {
+        ensureChrome()
+        let t0 = Date().timeIntervalSinceReferenceDate
+        let p0 = posValue()
+        usleep(UInt32(seconds * 1_000_000))
+        let t1 = Date().timeIntervalSinceReferenceDate
+        let p1 = posValue()
+        return (p1 - p0) / max(0.1, t1 - t0)
+    }
+
+    func testLongPressThumbDriftAndChromeAreaRegression() throws {
+        let fileURL = (try? String(contentsOfFile: "/tmp/openfuse-long-press-fixture-url", encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let baseURL = fileURL else { throw XCTSkip("Run long-press script to serve fixtures") }
+
+        for name in ["long-press.mp4", "long-press.mkv"] {
+            app.terminate()
+            app.launchEnvironment.removeValue(forKey: "OPENFUSE_UI_TEST_WEBDAV_URL")
+            app.launchEnvironment["OPENFUSE_TEST_MPV_URL"] = "\(baseURL)/\(name)"
+            app.launch()
+            XCTAssertTrue(app.buttons["player-close-button"].waitForExistence(timeout: 30))
+            sleep(4)
+
+            // 1. Plain long press boosts to ~2x and restores ~1x on release.
+            let b0 = measureRate(for: 1.5)
+            XCTAssertEqual(b0, 1.0, accuracy: 0.25)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32)).press(forDuration: 3.0)
+            ensureChrome()
+            XCTAssertEqual(measureRate(for: 2), 1.0, accuracy: 0.3, "\(name): did not restore 1x after plain long press")
+
+            // 2. Long press with ~20pt thumb drift during initial hold must boost to ~2x.
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.38))
+            let t0 = Date().timeIntervalSinceReferenceDate
+            let s0 = posValue()
+            start.press(forDuration: 0.25, thenDragTo: end, withVelocity: XCUIGestureVelocity(rawValue: 60), thenHoldForDuration: 2.5)
+            let s1 = posValue()
+            let driftAvgRate = (s1 - s0) / (Date().timeIntervalSinceReferenceDate - t0)
+            print("DRIFT-TEST name=\(name) driftAvgRate=\(driftAvgRate)")
+            // 0.25s at 1x + 2.5s at 2x => average >1.6x even excluding read overhead.
+            XCTAssertGreaterThan(driftAvgRate, 1.4, "\(name): long press with thumb drift did not boost")
+
+            // 3. Long press on chrome title area must boost.
+            let titleText = app.staticTexts["WebDAV MKV"].firstMatch
+            XCTAssertTrue(titleText.waitForExistence(timeout: 3))
+            let tStart = Date().timeIntervalSinceReferenceDate
+            let tPos0 = posValue()
+            titleText.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 3.0)
+            let tAdv = posValue() - tPos0
+            let titleAvgRate = tAdv / (Date().timeIntervalSinceReferenceDate - tStart)
+            print("CHROME-PRESS-TEST name=\(name) titleAvgRate=\(titleAvgRate)")
+            XCTAssertGreaterThan(titleAvgRate, 1.5, "\(name): long press on chrome background area did not boost")
+            ensureChrome()
+            XCTAssertEqual(measureRate(for: 2), 1.0, accuracy: 0.3, "\(name): did not restore after chrome title long press")
+
+            // 4. Buttons and chrome taps still work normally afterwards.
+            app.buttons["暂停"].firstMatch.tap()
+            usleep(600_000)
+            XCTAssertTrue(app.buttons["播放"].firstMatch.exists)
+            app.buttons["播放"].firstMatch.tap()
+            usleep(600_000)
+            XCTAssertTrue(app.buttons["暂停"].firstMatch.exists)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.3)).tap()
+            usleep(600_000)
+            XCTAssertFalse(app.buttons["player-close-button"].exists, "\(name): tap to hide chrome broken")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.3)).tap()
+            usleep(600_000)
+            XCTAssertTrue(app.buttons["player-close-button"].exists, "\(name): tap to show chrome broken")
+        }
+    }
+}
