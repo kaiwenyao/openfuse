@@ -1,42 +1,17 @@
-/// Container that rebuilds a fresh libmpv session (new engine + new CAMetalLayer)
-/// when the player flips between portrait and landscape geometry. MoltenVK wid
-/// mode cannot re-target an existing Metal surface reliably; a fresh layer at
-/// the settled orientation size always renders correctly.
+/// Container for the libmpv session. The same engine and playback position stay
+/// alive across portrait/landscape changes; only the Metal surface layer is
+/// replaced and retargeted once the new geometry settles.
 struct MobileMPVPlayerView: View {
     let item: MobilePlaybackItem
     var onClose: (() -> Void)? = nil
     var onItemChange: ((MobilePlaybackItem) -> Void)? = nil
 
-    @State private var sessionID = UUID()
-    @State private var positionMirror: TimeInterval = 0
-    @State private var lastContainerWidth: CGFloat = 0
-    @State private var rebuildTask: Task<Void, Never>?
-
     var body: some View {
         MPVSessionPlayerView(
             item: item,
-            initialResume: positionMirror > 0.5 ? positionMirror : nil,
-            positionMirror: $positionMirror,
             onClose: onClose,
             onItemChange: onItemChange
         )
-        .id(sessionID)
-        .onGeometryChange(for: CGSize.self, of: { $0.size }) { newSize in
-            guard lastContainerWidth > 0 else { lastContainerWidth = newSize.width; return }
-            guard abs(newSize.width - lastContainerWidth) > 80 else { return }
-            lastContainerWidth = newSize.width
-            scheduleSessionRebuild()
-        }
-        .onDisappear { rebuildTask?.cancel() }
-    }
-
-    private func scheduleSessionRebuild() {
-        rebuildTask?.cancel()
-        rebuildTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 700_000_000)
-            guard !Task.isCancelled else { return }
-            sessionID = UUID()
-        }
     }
 }
 
@@ -52,8 +27,6 @@ private struct MPVSessionPlayerView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     let item: MobilePlaybackItem
-    var initialResume: TimeInterval? = nil
-    @Binding var positionMirror: TimeInterval
     var onClose: (() -> Void)? = nil
     var onItemChange: ((MobilePlaybackItem) -> Void)? = nil
 
@@ -78,6 +51,8 @@ private struct MPVSessionPlayerView: View {
     @State private var lastReportedAt: TimeInterval = -100
     @State private var scrubPosition: Double?
     @State private var lastViewSize: CGSize = .zero
+    @State private var activeSurfaceLayer: MPVMetalLayer?
+    @State private var surfaceRefreshTask: Task<Void, Never>?
     @ObservedObject private var orientation = MobilePlayerOrientation.shared
 
     private let ticker = Timer.publish(every: 0.4, on: .main, in: .common).autoconnect()
@@ -113,7 +88,8 @@ private struct MPVSessionPlayerView: View {
             ZStack {
                 Color.black.ignoresSafeArea()
                 ZStack {
-                    MobileMPVSurface(engine: engine)
+                    MobileMPVSurface(engine: engine, layer: activeSurfaceLayer)
+                        .id(activeSurfaceLayer.map { ObjectIdentifier($0) } ?? ObjectIdentifier(engine.metalLayer))
                         .frame(width: geo.size.width, height: geo.size.height)
                         .ignoresSafeArea()
                         .contentShape(Rectangle())
@@ -201,11 +177,13 @@ private struct MPVSessionPlayerView: View {
             .onChange(of: geo.size) { _, newSize in
                 lastViewSize = newSize
                 updateSubtitlePosition()
+                scheduleSurfaceRefresh()
             }
+
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .ignoresSafeArea()
-        .onDisappear { cleanup() }
+        .onDisappear { surfaceRefreshTask?.cancel(); cleanup() }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { setLongPressBoosting(false); saveProgress() }
         }
@@ -409,7 +387,7 @@ private struct MPVSessionPlayerView: View {
         }
         engine.reopen(
             url: playback.url, headers: playback.httpHeaders,
-            startAt: max(0, resumeOverride ?? initialResume ?? playback.resumePosition ?? 0),
+            startAt: max(0, resumeOverride ?? playback.resumePosition ?? 0),
             externalSubtitles: sidecars, isRemote: !playback.url.isFileURL
         )
         engine.setPlaybackSpeed(playbackRate)
@@ -566,7 +544,6 @@ private struct MPVSessionPlayerView: View {
     }
 
     private func tick() {
-        positionMirror = engine.position
         if !didPauseAtEnvTarget, let raw = ProcessInfo.processInfo.environment["OPENFUSE_AUTOPLAY_PAUSE_AT"], let target = Double(raw), engine.position >= target {
             didPauseAtEnvTarget = true
             engine.pause()
@@ -578,6 +555,20 @@ private struct MPVSessionPlayerView: View {
         if let raw = ProcessInfo.processInfo.environment["OPENFUSE_AUTOPLAY_PAUSE_AT"],
            let target = Double(raw), engine.position >= target, !engine.isPaused {
             engine.pause()
+        }
+    }
+
+    private func scheduleSurfaceRefresh() {
+        surfaceRefreshTask?.cancel()
+        surfaceRefreshTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            guard !Task.isCancelled else { return }
+            let layer = MPVMetalLayer()
+            layer.contentsScale = UIScreen.main.nativeScale
+            layer.framebufferOnly = true
+            layer.backgroundColor = UIColor.black.cgColor
+            activeSurfaceLayer = layer
+            DispatchQueue.main.async { engine.retargetSurface(to: layer) }
         }
     }
 
