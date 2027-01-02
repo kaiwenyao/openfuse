@@ -242,7 +242,7 @@ curl -fsSL https://github.com/kaiwenyao/openfuse/releases/latest/download/instal
 
 ## 最新版本
 
-**0.14.2**（2027-01-02）：修复 iPhone / iPad 长按屏幕倍速在真机不生效的问题（手指轻微漂移或按住控制区背景时也能稳定 2x 加速、松手恢复原倍速）。
+**0.14.3**（2027-01-02）：修复 iPhone / iPad 横竖屏切换（旋转或全屏按钮）重新加载播放的问题，切换时保持播放进度与网络缓存连续不中断。
 
 完整的版本记录见 [CHANGELOG.md](CHANGELOG.md)。
 

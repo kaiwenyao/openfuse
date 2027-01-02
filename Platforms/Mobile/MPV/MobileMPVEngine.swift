@@ -57,7 +57,7 @@ final class MobileMPVEngine: ObservableObject {
     @Published var videoAspect: Double = 0
     var onEndFile: ((Bool) -> Void)?
 
-    let metalLayer = MPVMetalLayer()
+    private(set) var metalLayer = MPVMetalLayer()
     private let handleLock = NSLock()
     private var handleStorage: OpaquePointer?
     private let queue = DispatchQueue(label: "openfuse.mpv.client", qos: .userInitiated)
@@ -232,6 +232,21 @@ final class MobileMPVEngine: ObservableObject {
     func shutdown() {
         teardownHandle()
         isReady = false
+    }
+
+    /// Retargets `wid` to a fresh Metal layer that has already been sized by its
+    /// host view, keeping the same mpv instance, demuxer cache, audio output and
+    /// playback position. Old layers are kept alive briefly until mpv unbinds.
+    func retargetSurface(to newLayer: MPVMetalLayer) {
+        let previous = metalLayer
+        metalLayer = newLayer
+        queue.async { [weak self] in
+            guard let self, let handle = self.getHandle() else { return }
+            var layerBits = UInt64(UInt(bitPattern: Unmanaged.passUnretained(newLayer).toOpaque()))
+            _ = mpv_set_property(handle, "wid", MPV_FORMAT_INT64, &layerBits)
+            // Retain the previous layer until mpv has finished unbinding it.
+            self.queue.asyncAfter(deadline: .now() + 3.0) { _ = previous }
+        }
     }
 
     // MARK: - Controls

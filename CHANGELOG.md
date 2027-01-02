@@ -2,6 +2,11 @@
 
 OpenFuse for macOS 各版本面向用户的变化。安装包见 [GitHub Releases](https://github.com/kaiwenyao/openfuse/releases)，安装与升级方法见 [README](README.md#安装)。
 
+## 0.14.3 — 2027-01-02（仅 iPhone / iPad）
+
+- **手机端横竖屏切换不再重新加载、重新缓冲或从头播放（#17）。** 原 MPV 播放器在画面宽度变化超过 80pt（旋转或点横屏全屏）后延迟重建整个 libmpv 会话（销毁引擎与 Metal 层、重新打开文件、重新缓冲并触发播放停止/开始上报），导致切换横竖屏时播放中断重载。现移除会话重建：同一 libmpv 实例、网络缓存与播放进度持续存活，仅在容器尺寸稳定后替换并重新绑定外层 Metal 渲染层（`wid`），重绑前短暂保留旧层避免解绑期悬空；同时清理了不再使用的 `positionMirror` 进度镜像逻辑。AVPlayer 路径实测原生保持同一播放器实例连续播放。仅改动 iOS 端代码。
+- 新增回归测试 `testOrientationChangeKeepsPlaybackContinuousWithoutReload` 与脚本 `Scripts/run-ios-orientation-continuity.sh`：在 iPhone（iOS 27.3）模拟器对 MP4（AVPlayer）与 MKV（libmpv）验证全屏按钮与物理旋转往返（共 16 段采样切换），全程无加载/缓冲提示、进度单调不回退连续前进、横竖屏画面均正常渲染；长按倍速原有及新增回归测试也全部通过。
+
 ## 0.14.2 — 2027-01-02（仅 iPhone / iPad）
 
 - **修复真机长按屏幕倍速不生效（#16）。** 原先使用 SwiftUI `LongPressGesture`（默认仅允许约 10pt 位移）串联 `DragGesture`，手指轻微抖动（实测约 14pt）就会丢失长按，且底部控制卡片区域会拦截手势或在松手时误触暂停。现改用挂在播放器根视图上的 UIKit `UILongPressGestureRecognizer`（`allowableMovement = 50`），配合手势排除按钮与进度条触摸：在画面任意非按钮区域（含控制卡片背景/标题区）按住约 0.45 秒即可稳定进入 2x 加速并显示提示，松手恢复菜单设定的倍速；AVPlayer 与 libmpv 均生效，单击开关面板、横屏滑动调亮度/音量及按钮点按不受影响。仅改动 iOS 端代码。

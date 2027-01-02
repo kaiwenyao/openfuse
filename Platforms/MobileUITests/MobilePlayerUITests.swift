@@ -342,3 +342,107 @@ extension MobilePlayerUITests {
         }
     }
 }
+
+
+extension MobilePlayerUITests {
+    private func posNow() -> Double {
+        let sl = app.sliders["播放进度"]
+        guard sl.exists, let s = sl.value as? String, let v = Double(s) else { return -1 }
+        return v
+    }
+
+    private func nonBlackFraction() -> Double {
+        let img = XCUIScreen.main.screenshot().image
+        guard let cg = img.cgImage else { return 0 }
+        let w = 120, h = 120
+        var buf = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &buf, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var lit = 0
+        for i in stride(from: 0, to: buf.count, by: 4) {
+            if Int(buf[i]) + Int(buf[i+1]) + Int(buf[i+2]) > 60 { lit += 1 }
+        }
+        return Double(lit) / Double(w * h)
+    }
+
+    private func sampleContinuity(_ label: String, seconds: TimeInterval) -> (reloaded: Bool, minPos: Double, startPos: Double, endPos: Double) {
+        var reloaded = false
+        var prev = posNow()
+        let startPos = prev
+        var minPos = prev
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if app.staticTexts["正在打开视频…"].exists || app.staticTexts["正在缓冲…"].exists { reloaded = true }
+            let p = posNow()
+            if p >= 0 {
+                if prev >= 0 && p < minPos { minPos = p }
+                prev = p
+            }
+            usleep(200_000)
+        }
+        return (reloaded, minPos, startPos, prev)
+    }
+
+    func testOrientationChangeKeepsPlaybackContinuousWithoutReload() throws {
+        let baseURL = (try? String(contentsOfFile: "/tmp/openfuse-rot17-fixture-url", encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        try XCTSkipIf(baseURL.isEmpty)
+
+        for name in ["rot.mp4", "rot.mkv"] {
+            app.terminate()
+            app.launchEnvironment.removeValue(forKey: "OPENFUSE_UI_TEST_WEBDAV_URL")
+            app.launchEnvironment["OPENFUSE_TEST_MPV_URL"] = "\(baseURL)/\(name)"
+            app.launch()
+            XCTAssertTrue(app.buttons["player-close-button"].waitForExistence(timeout: 30))
+            sleep(5)
+
+            // A: fullscreen button portrait -> landscape -> portrait
+            let fs = app.buttons["player-fullscreen-button"]
+            fs.tap()
+            let a1 = sampleContinuity("fs->land", seconds: 3.0)
+            print("ROTTEST \(name) btn->land reloaded=\(a1.reloaded) min=\(a1.minPos) start=\(a1.startPos) end=\(a1.endPos)")
+            XCTAssertFalse(a1.reloaded, "\(name): reloaded/buffered when entering landscape fullscreen")
+            XCTAssertGreaterThan(a1.endPos - a1.startPos, 1.8, "\(name): playback did not advance continuously into landscape")
+            XCTAssertGreaterThanOrEqual(a1.minPos, a1.startPos - 0.4, "\(name): position jumped backwards entering landscape")
+
+            let litLand = nonBlackFraction()
+            print("ROTTEST \(name) landscape litFraction=\(litLand) winW=\(app.frame.width)")
+            shot("rot-\(name)-btn-land")
+            XCTAssertGreaterThan(litLand, 0.5, "\(name): video not rendering (black screen) after rotation to landscape")
+
+            app.buttons["player-fullscreen-button"].tap()
+            let a2 = sampleContinuity("fs->port", seconds: 3.0)
+            print("ROTTEST \(name) btn->port reloaded=\(a2.reloaded) min=\(a2.minPos) start=\(a2.startPos) end=\(a2.endPos)")
+            XCTAssertFalse(a2.reloaded, "\(name): reloaded/buffered exiting landscape fullscreen")
+            XCTAssertGreaterThan(a2.endPos - a2.startPos, 1.8)
+            XCTAssertGreaterThanOrEqual(a2.minPos, a2.startPos - 0.4)
+            let litPort = nonBlackFraction()
+            print("ROTTEST \(name) portrait litFraction=\(litPort) winW=\(app.frame.width)")
+            XCTAssertGreaterThan(litPort, 0.3, "\(name): video not rendering after returning to portrait")
+
+            // B: physical rotation landscapeLeft -> portrait
+            XCUIDevice.shared.orientation = .landscapeLeft
+            let b1 = sampleContinuity("phys->land", seconds: 3.0)
+            print("ROTTEST \(name) phys->land reloaded=\(b1.reloaded) min=\(b1.minPos) start=\(b1.startPos) end=\(b1.endPos)")
+            XCTAssertFalse(b1.reloaded, "\(name): reloaded/buffered on physical rotation to landscape")
+            XCTAssertGreaterThan(b1.endPos - b1.startPos, 1.8)
+            XCTAssertGreaterThanOrEqual(b1.minPos, b1.startPos - 0.4)
+            XCTAssertGreaterThan(nonBlackFraction(), 0.5, "\(name): video not rendering on physical landscape")
+            shot("rot-\(name)-phys-land")
+
+            XCUIDevice.shared.orientation = .portrait
+            let b2 = sampleContinuity("phys->port", seconds: 3.0)
+            print("ROTTEST \(name) phys->port reloaded=\(b2.reloaded) min=\(b2.minPos) start=\(b2.startPos) end=\(b2.endPos)")
+            XCTAssertFalse(b2.reloaded, "\(name): reloaded/buffered on physical rotation back to portrait")
+            XCTAssertGreaterThan(b2.endPos - b2.startPos, 1.8)
+            XCTAssertGreaterThanOrEqual(b2.minPos, b2.startPos - 0.4)
+            XCTAssertGreaterThan(nonBlackFraction(), 0.3, "\(name): video not rendering after returning to portrait")
+            XCUIDevice.shared.orientation = .portrait
+        }
+    }
+}
+
+
+
+
+
